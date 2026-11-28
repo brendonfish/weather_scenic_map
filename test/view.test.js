@@ -159,13 +159,15 @@ test('V-12 點景點：桌機開地圖資訊框，手機開底部面板（不會
 
 test('V-14 routeUrl：Google 地圖的開車路線，目的地用景點座標，不帶出發地（Google 會用使用者現在的位置）', () => {
   const V = loadView();
+  // 卡片 PonmWV9f：有名稱時目的地改用「名稱 縣市鄉鎮」（Google 地圖畫面看得到地點名稱）；沒有名稱才用座標
   assert.equal(V.routeUrl({ lat: 25.0421, lng: 121.5075 }), 'https://www.google.com/maps/dir/?api=1&destination=25.0421%2C121.5075&travelmode=driving');
 });
 
 test('V-15 景點資訊有「用 Google 地圖規劃路線」的按鈕，桌機和手機都有，開在新分頁', async () => {
   const wide = await runPage(fixtureData());
   wide.rec.markers[0].handlers.click();
-  const link = /<a class="route" href="https:\/\/www\.google\.com\/maps\/dir\/\?api=1&amp;destination=[\d.]+%2C[\d.]+&amp;travelmode=driving" target="_blank" rel="noopener">用 Google 地圖規劃路線<\/a>/;
+  // 卡片 PonmWV9f：目的地改用「名稱 縣市鄉鎮」（網址編碼過的文字），不是座標
+  const link = /<a class="route" href="https:\/\/www\.google\.com\/maps\/dir\/\?api=1&amp;destination=(%[0-9A-F]{2})+[^"&]*&amp;travelmode=driving" target="_blank" rel="noopener">用 Google 地圖規劃路線<\/a>/;
   assert.match(wide.rec.popupHtml, link);
 
   const phone = await runPage(fixtureData(), { narrow: true });
@@ -180,4 +182,21 @@ test('V-13 預報過期：用一般人看得懂的話提示，不叫人跑指令
   assert.equal(els.notice.hidden, false);
   assert.match(els.notice.textContent, /已經過期/);
   assert.doesNotMatch(els.notice.textContent, /node|build/);
+});
+
+test('V-14b routeUrl：目的地用「名稱 縣市鄉鎮」，底線換空白、網址編碼正確（卡片 PonmWV9f，Ray 2026-11-29）', () => {
+  const V = loadView();
+  const url = (s) => new URL(V.routeUrl(s));
+  const a = url({ name: '國立故宮博物院', county: '台北市', town: '士林區', lat: 25.1, lng: 121.5 });
+  assert.equal(a.origin + a.pathname, 'https://www.google.com/maps/dir/');
+  assert.equal(a.searchParams.get('api'), '1');
+  assert.equal(a.searchParams.get('travelmode'), 'driving');
+  assert.equal(a.searchParams.get('destination'), '國立故宮博物院 台北市士林區');
+  assert.equal(url({ name: '陽明山國家公園_冷水坑', county: '臺北市', town: '北投區', lat: 25.1, lng: 121.5 }).searchParams.get('destination'), '陽明山國家公園 冷水坑 臺北市北投區');
+  // 名稱裡的 & # / ？ 等字元要編碼，不能把網址弄壞
+  const odd = url({ name: '曹公廟/平成砲台 & 步道#1?', county: '高雄市', town: '鳳山區', lat: 22.6, lng: 120.3 });
+  assert.equal(odd.searchParams.get('destination'), '曹公廟/平成砲台 & 步道#1? 高雄市鳳山區');
+  assert.equal(odd.searchParams.get('travelmode'), 'driving');
+  // 沒有縣市鄉鎮：只帶名稱
+  assert.equal(url({ name: '某景點', lat: 25, lng: 121 }).searchParams.get('destination'), '某景點');
 });
