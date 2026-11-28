@@ -774,7 +774,7 @@
     o.textContent = text;
     return o;
   };
-  // 選擇存在這台瀏覽器。改的時候會送一筆 GA 事件（只有縣市＋鄉鎮和車程上限，沒有座標）。瀏覽器不給存（無痕模式）就算了。
+  // 選擇存在這台瀏覽器。改設定時送的 GA 事件裡有出發地（縣市＋鄉鎮）和車程上限，沒有座標。瀏覽器不給存（無痕模式）就算了。
   function saveDrive() {
     try {
       window.localStorage.setItem('driveTime', JSON.stringify({ county: origin && origin.county, town: origin && origin.town, limit: driveLimit }));
@@ -831,8 +831,8 @@
     $('originCounty').onchange = () => {
       locateNote('');
       fillTowns(driveIndex.counties.find((c) => c.name === $('originCounty').value));
-      // 換了縣市、還沒選鄉鎮：不送 GA（選了鄉鎮才算一次改設定）；改回「選縣市」是清掉出發地，要送
-      setOrigin(null, null, Boolean($('originCounty').value));
+      // 換縣市會清掉出發地：原本有出發地才送 GA；原本就沒有（出發地沒變）不送，等選了鄉鎮再送
+      setOrigin(null, null, !origin);
     };
     $('originTown').onchange = () => {
       locateNote('');

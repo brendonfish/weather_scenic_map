@@ -457,14 +457,33 @@ test('G-8 換出發地、車程上限：送 update_settings（origin 縣市＋�
   els.originTown.value = '北投區';
   els.originTown.onchange();
   await tick(); await tick();
-  // 換縣市還沒選鄉鎮：不送（等選了鄉鎮才算一次改設定）
+  // 原本有出發地、換縣市：出發地被清掉，要送（沒有出發地時車程上限沒作用，送 0）；再選鄉鎮又送一次
   const ev = gtag.events('update_settings').map((e) => [e.origin, e.drive_limit]);
-  assert.deepEqual(ev, [['台北市萬華區', 30], ['台北市北投區', 30]]);
-  // 縣市改回「選縣市」：出發地清掉，要送；沒有出發地時車程上限沒作用，送 0
+  assert.deepEqual(ev, [['台北市萬華區', 30], ['', 0], ['台北市北投區', 30]]);
+  // 縣市改回「選縣市」：出發地清掉，要送
   els.originCounty.value = '';
   els.originCounty.onchange();
   await tick(); await tick();
-  assert.deepEqual(gtag.events('update_settings').map((e) => [e.origin, e.drive_limit]).slice(2), [['', 0]]);
+  assert.deepEqual(gtag.events('update_settings').map((e) => [e.origin, e.drive_limit]).slice(3), [['', 0]]);
+});
+
+test('G-8b 本來沒有出發地：選縣市、再改回「選縣市」，出發地都沒變，不送', async () => {
+  const data = fixtureData();
+  const gtag = gaSpy();
+  const { els } = await runPage(data, { drive: fakeDrive(data), gtag });
+  els.originCounty.value = '台北市';
+  els.originCounty.onchange();
+  await tick(); await tick();
+  els.originCounty.value = '';
+  els.originCounty.onchange();
+  await tick(); await tick();
+  assert.equal(gtag.events('update_settings').length, 0);
+  els.originCounty.value = '宜蘭縣';
+  els.originCounty.onchange();
+  els.originTown.value = '頭城鎮';
+  els.originTown.onchange();
+  await tick(); await tick();
+  assert.deepEqual(gtag.events('update_settings').map((e) => e.origin), ['宜蘭縣頭城鎮']);
 });
 
 test('G-10 README 和程式註解寫清楚：出發地（縣市＋鄉鎮）會送到 Google Analytics，座標不送', () => {
@@ -472,6 +491,7 @@ test('G-10 README 和程式註解寫清楚：出發地（縣市＋鄉鎮）會�
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   assert.doesNotMatch(readme, /選擇只記在自己的瀏覽器。/);
   assert.match(readme, /Google Analytics/);
+  assert.doesNotMatch(readme, /內容只有縣市＋鄉鎮和車程上限/);
   assert.doesNotMatch(html, /不傳到任何地方/);
 });
 
