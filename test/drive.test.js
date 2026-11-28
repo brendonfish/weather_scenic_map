@@ -457,8 +457,22 @@ test('G-8 換出發地、車程上限：送 update_settings（origin 縣市＋�
   els.originTown.value = '北投區';
   els.originTown.onchange();
   await tick(); await tick();
+  // 換縣市還沒選鄉鎮：不送（等選了鄉鎮才算一次改設定）
   const ev = gtag.events('update_settings').map((e) => [e.origin, e.drive_limit]);
-  assert.deepEqual(ev, [['台北市萬華區', 30], ['', 30], ['台北市北投區', 30]]);
+  assert.deepEqual(ev, [['台北市萬華區', 30], ['台北市北投區', 30]]);
+  // 縣市改回「選縣市」：出發地清掉，要送；沒有出發地時車程上限沒作用，送 0
+  els.originCounty.value = '';
+  els.originCounty.onchange();
+  await tick(); await tick();
+  assert.deepEqual(gtag.events('update_settings').map((e) => [e.origin, e.drive_limit]).slice(2), [['', 0]]);
+});
+
+test('G-10 README 和程式註解寫清楚：出發地（縣市＋鄉鎮）會送到 Google Analytics，座標不送', () => {
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.doesNotMatch(readme, /選擇只記在自己的瀏覽器。/);
+  assert.match(readme, /Google Analytics/);
+  assert.doesNotMatch(html, /不傳到任何地方/);
 });
 
 test('G-9 用我的位置：只送鄉鎮，送出去的資料裡沒有經緯度', async () => {

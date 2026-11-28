@@ -396,7 +396,8 @@
   function trackSettings() {
     const f = filterState();
     track('update_settings', {
-      origin: origin ? origin.county + origin.town : '', drive_limit: driveLimit || 0,
+      // 沒有出發地時車程上限沒作用，送 0
+      origin: origin ? origin.county + origin.town : '', drive_limit: origin && driveLimit ? driveLimit : 0,
       types: f.types.join(','), fits: f.fits.join(','), only_good: f.onlyGood, hide_indoor: f.hideIndoor, day: dayIndex,
     });
   }
@@ -570,13 +571,17 @@
     openPanel(html, [members[0].lat, members[0].lng]);
   }
   // 名單的按鈕和「回到名單」：資訊框會擋住點擊往外傳，所以在捕獲階段接
+  function trackRoute() {
+    if (selected) track('click_route', { ...spotParams(selected), has_origin: Boolean(origin) });
+  }
+  // 滑鼠中鍵在新分頁打開「規劃路線」不會觸發 click，另外接
+  document.addEventListener('auxclick', (e) => {
+    if (e.button === 1 && e.target && e.target.closest && e.target.closest('a.route')) trackRoute();
+  }, true);
   document.addEventListener('click', (e) => {
     const closest = (sel) => (e.target && e.target.closest ? e.target.closest(sel) : null);
     // 「用 Google 地圖規劃路線」：記一筆，連結照常打開
-    if (closest('a.route')) {
-      if (selected) track('click_route', { ...spotParams(selected), has_origin: Boolean(origin) });
-      return;
-    }
+    if (closest('a.route')) return trackRoute();
     if (closest('[data-back-list]')) {
       if (!backList) return;
       const members = backList;
@@ -769,7 +774,7 @@
     o.textContent = text;
     return o;
   };
-  // 選擇只記在這台瀏覽器，不傳到任何地方。瀏覽器不給存（無痕模式）就算了。
+  // 選擇存在這台瀏覽器。改的時候會送一筆 GA 事件（只有縣市＋鄉鎮和車程上限，沒有座標）。瀏覽器不給存（無痕模式）就算了。
   function saveDrive() {
     try {
       window.localStorage.setItem('driveTime', JSON.stringify({ county: origin && origin.county, town: origin && origin.town, limit: driveLimit }));
@@ -826,7 +831,8 @@
     $('originCounty').onchange = () => {
       locateNote('');
       fillTowns(driveIndex.counties.find((c) => c.name === $('originCounty').value));
-      setOrigin(null, null);
+      // 換了縣市、還沒選鄉鎮：不送 GA（選了鄉鎮才算一次改設定）；改回「選縣市」是清掉出發地，要送
+      setOrigin(null, null, Boolean($('originCounty').value));
     };
     $('originTown').onchange = () => {
       locateNote('');

@@ -958,6 +958,16 @@ test('G-4 點「用 Google 地圖規劃路線」：送一次 click_route（景�
   assert.deepEqual({ ...ev[0] }, { spot_name: '大安森林公園', spot_layer: 1, county: '臺北市', town: '大安區', has_origin: false });
 });
 
+test('G-4b 用滑鼠中鍵在新分頁打開「規劃路線」：也送 click_route（中鍵不會觸發 click）', async () => {
+  const gtag = gaSpy();
+  const { rec } = await runPage(forecast, { attractions: temples, zoom: 12, gtag });
+  rec.markers.find((m) => m.opts.title.startsWith('大安森林公園')).handlers.click();
+  assert.equal(typeof rec.docOn.auxclick, 'function', '要接 auxclick');
+  rec.docOn.auxclick({ button: 1, target: { closest: (sel) => (sel === 'a.route' ? {} : null) } });
+  rec.docOn.auxclick({ button: 2, target: { closest: (sel) => (sel === 'a.route' ? {} : null) } }); // 右鍵選單：不算
+  assert.equal(gtag.events('click_route').length, 1);
+});
+
 test('G-5 搜尋：打字中不送，停 1 秒才送一次 search（字詞、結果數）；注音選完字也算；清除不送', async () => {
   const gtag = gaSpy();
   const { els, rec } = await runPage(forecast, { attractions: temples, zoom: 7.5, gtag });
