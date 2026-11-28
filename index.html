@@ -408,7 +408,7 @@
       ? `<img class="thumb" src="${esc(more.image.url)}" alt="${esc(more.image.name || s.name)}" width="260" height="150" loading="lazy" referrerpolicy="no-referrer"` +
         ` onerror="this.hidden=true;this.nextElementSibling.hidden=false"><div class="thumb-icon" hidden aria-hidden="true">${icon}</div>`
       : `<div class="thumb-icon" aria-hidden="true">${icon}</div>`) +
-      `<div class="name">${esc(s.name)}${s.setting === '室內' ? '（室內）' : ''}</div>` +
+      `<div class="name">${esc(s.name)}</div>` +
       `<div class="verdict"><i class="dot c-${color}"></i>${esc(SpotView.verdict(day))}</div>`;
     if (!day) {
       html += '<div class="when">這個景點對不到鄉鎮預報。</div>';

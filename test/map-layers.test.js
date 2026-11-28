@@ -895,3 +895,18 @@ test('T-1 第 1 層景點：最下面那行只有縣市鄉鎮和遊客人次，�
     }
   }
 });
+
+// ---- 卡片 https://trello.com/c/uOil9Hbk ：景點名稱後面拿掉「（室內）」（跟標籤重複，Ray 2026-11-29） ----
+
+test('U-1 第 1 層室內景點：名稱不加「（室內）」，標籤「室內」還在；地圖上還是方形標記（桌機、手機）', async () => {
+  for (const narrow of [false, true]) {
+    const attractions = [place({ id: 'M1', name: '國立故宮博物院', layer: 1, lat: 25.10, lng: 121.55, setting: '室內', weatherFit: '雨天備案', visitors: 1 })];
+    const { els, rec } = await runPage(forecast, { attractions, zoom: 9, narrow });
+    assert.match(rec.markers[0].opts.icon.html, /indoor/, '方形標記不變');
+    rec.markers[0].handlers.click();
+    const box = narrow ? els.sheetBody.innerHTML : rec.popupHtml;
+    assert.match(box, /<div class="name">國立故宮博物院<\/div>/, narrow ? '手機' : '桌機');
+    assert.doesNotMatch(box, /（室內）/);
+    assert.match(box, /<div class="tags">.*<span>室內<\/span>/);
+  }
+});
