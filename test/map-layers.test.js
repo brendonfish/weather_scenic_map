@@ -910,3 +910,126 @@ test('U-1 第 1 層室內景點：名稱不加「（室內）」，標籤「室�
     assert.match(box, /<div class="tags">.*<span>室內<\/span>/);
   }
 });
+
+// ---- 卡片 https://trello.com/c/OpjbL9yS ：GA4 事件（Ray 2026-11-29：照建議做） ----
+
+const gaSpy = () => { const calls = []; const fn = (...a) => calls.push(a); fn.calls = calls; fn.events = (name) => calls.filter((c) => c[0] === 'event' && c[1] === name).map((c) => c[2]); return fn; };
+
+test('G-1 點地圖上的景點：送一次 select_spot（名稱、層、縣市、鄉鎮、source=map）', async () => {
+  const gtag = gaSpy();
+  const { rec } = await runPage(forecast, { attractions: temples, zoom: 12, gtag });
+  rec.markers.find((m) => m.opts.title.startsWith('大安森林公園')).handlers.click();
+  const ev = gtag.events('select_spot');
+  assert.equal(ev.length, 1);
+  assert.deepEqual({ ...ev[0] }, { spot_name: '大安森林公園', spot_layer: 1, county: '臺北市', town: '大安區', source: 'map' });
+});
+
+test('G-2 從搜尋結果點、從名單點：source 分別是 search、list', async () => {
+  const gtag = gaSpy();
+  const { els, rec } = await runPage(forecast, { attractions: temples, zoom: 7.5, gtag });
+  typeSearch(els, '北投');
+  rec.docOn.click({ target: { closest: (sel) => (sel === '[data-goto]' ? { dataset: { goto: 'T2' } } : null) } });
+  assert.deepEqual(gtag.events('select_spot').map((e) => [e.spot_name, e.source]), [['行天宮北投分宮_忠義廟', 'search']]);
+
+  const g2 = gaSpy();
+  const r2 = await runPage(forecast, { attractions: trio, mapConfig: { cap: 30, clusterPx: 36 }, zoom: 12, gtag: g2 });
+  r2.rec.markers[0].handlers.click(); // 合併點：列名單，不算選了景點
+  assert.equal(g2.events('select_spot').length, 0, '點合併點只是列名單，不算');
+  pick(r2.rec, 'H3');
+  assert.deepEqual(g2.events('select_spot').map((e) => e.source), ['list']);
+});
+
+test('G-3 點合併點只是拉近：不送 select_spot', async () => {
+  const gtag = gaSpy();
+  const { rec } = await runPage(forecast, { attractions: crowd(30), mapConfig: { cap: 30, clusterPx: 36 }, zoom: 8, gtag });
+  const cluster = rec.markers.find((m) => /cluster/.test(m.opts.icon.html));
+  cluster.handlers.click();
+  assert.equal(gtag.events('select_spot').length, 0);
+});
+
+test('G-4 點「用 Google 地圖規劃路線」：送一次 click_route（景點、has_origin）', async () => {
+  const gtag = gaSpy();
+  const { rec } = await runPage(forecast, { attractions: temples, zoom: 12, gtag });
+  rec.markers.find((m) => m.opts.title.startsWith('大安森林公園')).handlers.click();
+  assert.match(rec.popupHtml, /class="route"/);
+  rec.docOn.click({ target: { closest: (sel) => (sel === 'a.route' ? {} : null) } });
+  const ev = gtag.events('click_route');
+  assert.equal(ev.length, 1);
+  assert.deepEqual({ ...ev[0] }, { spot_name: '大安森林公園', spot_layer: 1, county: '臺北市', town: '大安區', has_origin: false });
+});
+
+test('G-4b 用滑鼠中鍵在新分頁打開「規劃路線」：也送 click_route（中鍵不會觸發 click）', async () => {
+  const gtag = gaSpy();
+  const { rec } = await runPage(forecast, { attractions: temples, zoom: 12, gtag });
+  rec.markers.find((m) => m.opts.title.startsWith('大安森林公園')).handlers.click();
+  assert.equal(typeof rec.docOn.auxclick, 'function', '要接 auxclick');
+  rec.docOn.auxclick({ button: 1, target: { closest: (sel) => (sel === 'a.route' ? {} : null) } });
+  rec.docOn.auxclick({ button: 2, target: { closest: (sel) => (sel === 'a.route' ? {} : null) } }); // 右鍵選單：不算
+  assert.equal(gtag.events('click_route').length, 1);
+});
+
+test('G-5 搜尋：打字中不送，停 1 秒才送一次 search（字詞、結果數）；注音選完字也算；清除不送', async () => {
+  const gtag = gaSpy();
+  const { els, rec } = await runPage(forecast, { attractions: temples, zoom: 7.5, gtag });
+  typeSearch(els, '行');
+  typeSearch(els, '行天');
+  typeSearch(els, '行天宮');
+  assert.equal(gtag.events('search').length, 0, '打字中不送');
+  assert.ok(rec.timers.every((t) => t.ms === 1000));
+  assert.equal(rec.timers.length, 1, '只留最後一次');
+  rec.runTimers();
+  assert.deepEqual(gtag.events('search').map((e) => ({ ...e })), [{ search_term: '行天宮', result_count: 2 }]);
+  // 注音：組字中不排，選完字（compositionend）才排
+  els.search.value = 'ㄅ';
+  els.search.oninput({ isComposing: true });
+  assert.equal(rec.timers.length, 0);
+  els.search.value = '北投';
+  els.search.listeners.compositionend({});
+  rec.runTimers();
+  assert.deepEqual(gtag.events('search').map((e) => e.search_term), ['行天宮', '北投']);
+  // 清除：不送空字串
+  els.searchClear.onclick();
+  rec.runTimers();
+  assert.equal(gtag.events('search').length, 2);
+  // 超過 100 字只送前 100 字
+  typeSearch(els, '台'.repeat(150));
+  rec.runTimers();
+  assert.equal(gtag.events('search')[2].search_term.length, 100);
+});
+
+test('G-6 改篩選條件、換日期：送 update_settings（類型、天氣適配、兩個只留、第幾天）', async () => {
+  const gtag = gaSpy();
+  const { els } = await runPage(forecast, { attractions: temples, zoom: 7.5, gtag });
+  assert.equal(gtag.events('update_settings').length, 0, '打開網頁不送');
+  const typeBox = els.typeFilters.children.map((l) => l.children[0]).find((b) => b.value === '宗教廟宇');
+  typeBox.checked = false;
+  typeBox.onchange();
+  els.onlyGood.checked = true;
+  els.onlyGood.onchange();
+  const ev = gtag.events('update_settings');
+  assert.equal(ev.length, 2);
+  assert.doesNotMatch(ev[0].types, /宗教廟宇/);
+  assert.match(ev[0].types, /自然山林,水域溫泉/);
+  assert.equal(ev[0].fits, '好天氣才去,雨天備案,不分');
+  assert.equal(ev[1].only_good, true);
+  assert.equal(ev[1].hide_indoor, false);
+  assert.equal(ev[1].origin, '');
+  assert.equal(ev[1].drive_limit, 0);
+  assert.equal(ev[1].day, 0);
+  // 換日期（假資料只有一天：用同一顆按鈕，第幾天還是 0，但要送）
+  els.days.children[0].onclick();
+  assert.equal(gtag.events('update_settings').length, 3);
+  assert.equal(gtag.events('update_settings')[2].day, 0);
+});
+
+test('G-7 GA 沒載入或出錯：網頁照常（點景點、搜尋、規劃路線都不會壞）', async () => {
+  for (const gtag of [undefined, () => { throw new Error('GA 壞了'); }]) {
+    const { els, rec } = await runPage(forecast, { attractions: temples, zoom: 12, gtag });
+    rec.markers.find((m) => m.opts.title.startsWith('大安森林公園')).handlers.click();
+    assert.match(rec.popupHtml, /大安森林公園/);
+    rec.docOn.click({ target: { closest: (sel) => (sel === 'a.route' ? {} : null) } });
+    typeSearch(els, '行天宮');
+    rec.runTimers();
+    assert.match(els.searchResults.innerHTML, /共 2 個符合/);
+  }
+});

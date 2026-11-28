@@ -438,3 +438,71 @@ test('V-8 車程檔讀不到：標題列不寫「未設定」，寫選了哪裡�
   await tick(); await tick();
   assert.equal(els.tripState.textContent, '：台北市萬華區（車程讀不到）');
 });
+
+// ---- 卡片 https://trello.com/c/OpjbL9yS ：GA4 事件（Ray 2026-11-29：照建議做） ----
+
+const gaSpy = () => { const calls = []; const fn = (...a) => calls.push(a); fn.calls = calls; fn.events = (name) => calls.filter((c) => c[0] === 'event' && c[1] === name).map((c) => c[2]); return fn; };
+
+test('G-8 換出發地、車程上限：送 update_settings（origin 縣市＋鄉鎮、drive_limit 分鐘）；打開網頁套用上次的選擇不送', async () => {
+  const data = fixtureData();
+  const gtag = gaSpy();
+  const saved = JSON.stringify({ county: '台北市', town: '萬華區', limit: 60 });
+  const { els } = await runPage(data, { drive: fakeDrive(data), storage: { driveTime: saved }, gtag });
+  await tick(); await tick();
+  assert.equal(gtag.events('update_settings').length, 0, '套用上次的選擇不算使用者改設定');
+  els.driveLimit.value = '30';
+  els.driveLimit.onchange();
+  els.originCounty.value = '台北市';
+  els.originCounty.onchange();
+  els.originTown.value = '北投區';
+  els.originTown.onchange();
+  await tick(); await tick();
+  // 原本有出發地、換縣市：出發地被清掉，要送（沒有出發地時車程上限沒作用，送 0）；再選鄉鎮又送一次
+  const ev = gtag.events('update_settings').map((e) => [e.origin, e.drive_limit]);
+  assert.deepEqual(ev, [['台北市萬華區', 30], ['', 0], ['台北市北投區', 30]]);
+  // 縣市改回「選縣市」：出發地清掉，要送
+  els.originCounty.value = '';
+  els.originCounty.onchange();
+  await tick(); await tick();
+  assert.deepEqual(gtag.events('update_settings').map((e) => [e.origin, e.drive_limit]).slice(3), [['', 0]]);
+});
+
+test('G-8b 本來沒有出發地：選縣市、再改回「選縣市」，出發地都沒變，不送', async () => {
+  const data = fixtureData();
+  const gtag = gaSpy();
+  const { els } = await runPage(data, { drive: fakeDrive(data), gtag });
+  els.originCounty.value = '台北市';
+  els.originCounty.onchange();
+  await tick(); await tick();
+  els.originCounty.value = '';
+  els.originCounty.onchange();
+  await tick(); await tick();
+  assert.equal(gtag.events('update_settings').length, 0);
+  els.originCounty.value = '宜蘭縣';
+  els.originCounty.onchange();
+  els.originTown.value = '頭城鎮';
+  els.originTown.onchange();
+  await tick(); await tick();
+  assert.deepEqual(gtag.events('update_settings').map((e) => e.origin), ['宜蘭縣頭城鎮']);
+});
+
+test('G-10 README 和程式註解寫清楚：出發地（縣市＋鄉鎮）會送到 Google Analytics，座標不送', () => {
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.doesNotMatch(readme, /選擇只記在自己的瀏覽器。/);
+  assert.match(readme, /Google Analytics/);
+  assert.doesNotMatch(readme, /內容只有縣市＋鄉鎮和車程上限/);
+  assert.doesNotMatch(html, /不傳到任何地方/);
+});
+
+test('G-9 用我的位置：只送鄉鎮，送出去的資料裡沒有經緯度', async () => {
+  const data = fixtureData();
+  const gtag = gaSpy();
+  const geo = (ok) => Promise.resolve().then(() => ok({ coords: { latitude: 25.123456, longitude: 121.512345, accuracy: 50 } }));
+  const { els } = await runPage(data, { drive: fakeDrive(data), geo, gtag });
+  els.useLocation.onclick();
+  await tick(); await tick(); await tick();
+  assert.deepEqual(gtag.events('update_settings').map((e) => e.origin), ['台北市北投區']);
+  const sent = JSON.stringify(gtag.calls);
+  assert.doesNotMatch(sent, /25\.12|121\.51|latitude|longitude/);
+});
