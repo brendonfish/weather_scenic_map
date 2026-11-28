@@ -858,8 +858,9 @@ test('R-2 篩選面板的天氣適配勾選框顯示新名稱，值還是資料�
 
 test('R-3 「只看好天氣」改成「只留好天氣景點」、「只看戶外景點」改成「只留戶外景點」，括號說明保留', () => {
   assert.match(html, /id="onlyGood"> 只留好天氣景點（選定那天是綠色的）<\/label>/);
-  assert.match(html, /id="hideIndoor"> 只留戶外景點（隱藏室內、商圈、夜市、老街）<\/label>/);
-  assert.doesNotMatch(html, /只看好天氣|只看戶外景點/);
+  // 卡片 z2hwhY6X：「只留戶外景點」再改成「只留自然戶外景點」（商圈、夜市、老街標籤是戶外，但這個勾選框會藏起來）
+  assert.match(html, /id="hideIndoor"> 只留自然戶外景點（隱藏室內、商圈、夜市、老街）<\/label>/);
+  assert.doesNotMatch(html, /只看好天氣|只看戶外景點|只留戶外景點/);
 });
 
 test('S-13 手機注音選字：每個 input 都還在組字中，選完字只送 compositionend，也要搜（Ray 2026-11-28 iPhone 實測）', async () => {
