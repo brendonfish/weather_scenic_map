@@ -1033,3 +1033,17 @@ test('G-7 GA 沒載入或出錯：網頁照常（點景點、搜尋、規劃路�
     assert.match(els.searchResults.innerHTML, /共 2 個符合/);
   }
 });
+
+// ---- 卡片 https://trello.com/c/PonmWV9f ：規劃路線帶地點名稱（Ray 2026-11-29） ----
+
+test('P-1 規劃路線：同名、同縣市鄉鎮的兩個景點用座標（名稱分不出是哪一個）；只有一個的用名稱', async () => {
+  const attractions = [
+    place({ id: 'Q1', name: '青葉部落', layer: 4, lat: 22.70, lng: 120.65, town: '萬華區' }),
+    place({ id: 'Q2', name: '青葉部落', layer: 4, lat: 22.95, lng: 120.70, town: '萬華區' }),
+    place({ id: 'Q3', name: '獨一景點', layer: 4, lat: 23.50, lng: 121.00, town: '萬華區' }),
+  ];
+  const { rec } = await runPage(forecast, { attractions, zoom: 14 }); // 第 4 層要拉到 13 級以上才畫
+  const open = (id) => { rec.markers.find((m) => m.opts.title.startsWith(id)).handlers.click(); return rec.popupHtml.match(/class="route" href="([^"]+)"/)[1].replace(/&amp;/g, '&'); };
+  assert.equal(new URL(open('青葉部落')).searchParams.get('destination'), '22.7,120.65');
+  assert.equal(new URL(open('獨一景點')).searchParams.get('destination'), '獨一景點 臺北市萬華區');
+});

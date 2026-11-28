@@ -325,6 +325,14 @@
   const nowTaipei = DayLabels.taipeiDate(Date.now());
   const today = data.source === 'fixture' ? data.days[0] : nowTaipei;
   let dayIndex = DayLabels.defaultIndex(data.days, today);
+  // 同名、同縣市鄉鎮的景點不只一個：規劃路線用名稱分不出是哪一個，改用座標
+  const placeKey = (s) => s.name + '|' + s.county + s.town;
+  const sameNamePlace = (() => {
+    const seen = new Set();
+    const dup = new Set();
+    data.spots.forEach((s) => { const k = placeKey(s); if (seen.has(k)) dup.add(k); seen.add(k); });
+    return dup;
+  })();
   let selected = null;     // 目前打開資訊的景點；切換日期時留著，方便比較同一個景點
   let reopening = false;   // 程式自己換資訊框內容時，不要當成使用者關掉
   const layer = L.layerGroup().addTo(map);
@@ -463,7 +471,7 @@
     html += `<div class="meta">${meta.join(' · ')}</div>`;
     const site = safeUrl(more.website);
     if (site) html += `<a class="site" href="${esc(site)}" target="_blank" rel="noopener">官方網站</a>`;
-    return html + `<a class="route" href="${esc(SpotView.routeUrl(s))}" target="_blank" rel="noopener">用 Google 地圖規劃路線</a></div>`;
+    return html + `<a class="route" href="${esc(SpotView.routeUrl(s, { ambiguous: sameNamePlace.has(placeKey(s)) }))}" target="_blank" rel="noopener">用 Google 地圖規劃路線</a></div>`;
   }
 
   function closeSheet() {
