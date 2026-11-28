@@ -34,7 +34,7 @@ function toTownFormat(data) {
 // details：點開才載入的景點詳細資料（public/attraction-details.js）；preload 為 false 時等網頁自己載入
 // boundsZoom：假地圖 fitBounds 會拉到第幾級（getBoundsZoom 的回傳值）；沒給就是比現在大 2 級
 // mapSize：假地圖的大小（像素）
-export async function runPage(input, { narrow = false, drive = null, storage = {}, geo = null, attractions: given, zoom = 8, mapConfig = { cap: Infinity, clusterPx: 0 }, details = {}, preload = true, boundsZoom = null, mapSize = { x: 1280, y: 800 }, panelSize = null } = {}) {
+export async function runPage(input, { narrow = false, drive = null, storage = {}, geo = null, attractions: given, zoom = 8, mapConfig = { cap: Infinity, clusterPx: 0 }, details = {}, preload = true, boundsZoom = null, mapSize = { x: 1280, y: 800 }, panelSize = null, gtag } = {}) {
   const converted = given ? { forecast: input, attractions: given } : toTownFormat(input);
   const data = converted.forecast;
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -48,7 +48,10 @@ export async function runPage(input, { narrow = false, drive = null, storage = {
     appendChild(c) { this.children.push(c); },
     replaceChildren(...c) { this.children = c; },
   });
-  const rec = { markers: [], calls: [], popupHtml: null, mapOn: {}, docOn: {} };
+  const rec = { markers: [], calls: [], popupHtml: null, mapOn: {}, docOn: {}, timers: [] };
+  // 假的計時器：網頁的 setTimeout 不會自己跑，測試呼叫 rec.runTimers() 才跑（模擬時間過去）
+  let timerId = 0;
+  rec.runTimers = () => { const due = rec.timers; rec.timers = []; due.forEach((t) => t.fn()); };
   // 測試可以改 rec.map.zoom 再呼叫 rec.mapOn.moveend()，模擬使用者縮放地圖
   const map = {
     zoom,
@@ -94,7 +97,11 @@ export async function runPage(input, { narrow = false, drive = null, storage = {
       DRIVE_INDEX: drive ? drive.index : undefined,
       localStorage: { getItem: (k) => storage[k] ?? null, setItem(k, v) { storage[k] = String(v); } },
       navigator: geo ? { geolocation: { getCurrentPosition: geo } } : {},
+      // gtag：GA4 的函式（測試給一個會記下呼叫的假函式；沒給就當 GA 沒載入，例如被擋廣告擋掉）
+      gtag,
     },
+    setTimeout: (fn, ms) => { const id = ++timerId; rec.timers.push({ id, fn, ms }); return id; },
+    clearTimeout: (id) => { rec.timers = rec.timers.filter((t) => t.id !== id); },
     document: {
       // 網頁在 document 上用捕獲階段接點擊（資訊框裡的按鈕）；測試呼叫 rec.docOn.click(事件)
       addEventListener(ev, fn) { rec.docOn[ev] = fn; },

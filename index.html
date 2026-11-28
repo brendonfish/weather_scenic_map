@@ -337,7 +337,7 @@
       input.type = 'checkbox';
       input.checked = true;
       input.value = name;
-      input.onchange = () => render();
+      input.onchange = () => { render(); trackSettings(); };
       label.appendChild(input);
       const text = document.createElement('span');
       text.textContent = containerId === 'typeFilters' ? MapLayers.typeIcon(name) + ' ' + name : MapLayers.FIT_LABELS[name] || name;
@@ -357,10 +357,10 @@
   });
   // 搜尋框：打字就重畫；清除回到原本的樣子
   // 注音、倉頡組字還沒選字時不重畫（不然會先搜「ㄒ」，地圖清空、打開的景點被關掉）；選完字再畫
-  $('search').oninput = (e) => { if (!(e && e.isComposing)) render(); };
+  $('search').oninput = (e) => { if (!(e && e.isComposing)) { render(); scheduleSearch(); } };
   // 選完字：手機注音最後一個 input 還帶著 isComposing，只有 compositionend 會來。
   // HTML 沒有 oncompositionend 這個屬性，一定要用 addEventListener 掛。
-  $('search').addEventListener('compositionend', () => render());
+  $('search').addEventListener('compositionend', () => { render(); scheduleSearch(); });
   $('searchClear').onclick = () => { $('search').value = ''; render(); };
 
   // 景點的照片、描述、網站在 public/attraction-details.js，第一次點開景點才載入（景點檔太大，拆開）
@@ -386,6 +386,30 @@
   let origin = null;       // { county, town }；還沒選是 null
   let minutesTo = null;    // 查「目前出發地到某個景點要幾分鐘」的函式
   let driveLimit = null;   // 車程上限（分鐘）；null 是不限
+
+  // GA4 事件（卡片 OpjbL9yS）：gtag 沒載入（擋廣告、離線）或出錯都不影響網頁。不送座標，出發地只送縣市＋鄉鎮。
+  function track(name, params) {
+    try { if (typeof window.gtag === 'function') window.gtag('event', name, params); } catch (e) { /* GA 出錯不影響網頁 */ }
+  }
+  const spotParams = (s) => ({ spot_name: s.name, spot_layer: s.layer, county: s.county, town: s.town });
+  // 使用者改了出發地、車程上限、篩選條件或日期
+  function trackSettings() {
+    const f = filterState();
+    track('update_settings', {
+      origin: origin ? origin.county + origin.town : '', drive_limit: driveLimit || 0,
+      types: f.types.join(','), fits: f.fits.join(','), only_good: f.onlyGood, hide_indoor: f.hideIndoor, day: dayIndex,
+    });
+  }
+  // 搜尋：停止打字 1 秒才送一次（不要每打一個字都送）；空的不送；字詞最多 100 字
+  let searchTimer = null;
+  let searchCount = 0; // 最近一次重畫時符合的景點數
+  function scheduleSearch() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      const q = $('search').value.trim();
+      if (q) track('search', { search_term: q.slice(0, 100), result_count: searchCount });
+    }, 1000);
+  }
   let driveFailed = false; // 選了出發地但車程檔讀不到
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -548,6 +572,11 @@
   // 名單的按鈕和「回到名單」：資訊框會擋住點擊往外傳，所以在捕獲階段接
   document.addEventListener('click', (e) => {
     const closest = (sel) => (e.target && e.target.closest ? e.target.closest(sel) : null);
+    // 「用 Google 地圖規劃路線」：記一筆，連結照常打開
+    if (closest('a.route')) {
+      if (selected) track('click_route', { ...spotParams(selected), has_origin: Boolean(origin) });
+      return;
+    }
     if (closest('[data-back-list]')) {
       if (!backList) return;
       const members = backList;
@@ -567,6 +596,7 @@
       map.setView([s.lat, s.lng], Math.max(map.getZoom(), 15), { animate: false });
       render();
       showDetail();
+      track('select_spot', { ...spotParams(s), source: 'search' });
       return;
     }
     const b = closest('[data-pick]');
@@ -578,6 +608,7 @@
     selected = s;
     render();
     showDetail();
+    track('select_spot', { ...spotParams(s), source: 'list' });
   }, true);
 
   // 資訊框被關掉（按 ×、點地圖、點別的點）。點別的點時 Leaflet 先關資訊框、再把點擊送到那個點，
@@ -666,7 +697,7 @@
       });
       // title 也寫出結論：不靠顏色、用螢幕報讀也知道會不會下雨
       L.marker([s.lat, s.lng], { icon, title: `${s.name}：${SpotView.verdict(day)}`, zIndexOffset: (s === selected ? 1000 : 0) + Z_ORDER[color] })
-        .on('click', () => { backList = null; selected = s; render(); showDetail(); })
+        .on('click', () => { backList = null; selected = s; render(); showDetail(); track('select_spot', { ...spotParams(s), source: 'map' }); })
         .addTo(layer);
     }
     // 摘要只算熱門景點（第 1 層），拖動、縮放地圖時不會跟著跳
@@ -693,6 +724,7 @@
       DayLabels.updatedText(data.generatedAt);
     if (dropBack && selected) refreshDetail(true);
     // 搜尋結果清單：全台符合的，先層後資料豐富度，列前 20 個；點了把地圖移過去、打開那個景點
+    searchCount = visible.length; // GA 的 search 事件用
     let results = '';
     if (filters.terms.length && !visible.length) results = '<p class="note">找不到符合的景點</p>';
     else if (filters.terms.length) {
@@ -723,11 +755,12 @@
       [...daysEl.children].forEach((x, j) => x.setAttribute('aria-pressed', String(j === i)));
       render();
       showDetail();
+      trackSettings();
     };
     daysEl.appendChild(b);
   });
-  $('hideIndoor').onchange = render;
-  $('onlyGood').onchange = render;
+  $('hideIndoor').onchange = () => { render(); trackSettings(); };
+  $('onlyGood').onchange = () => { render(); trackSettings(); };
 
   // ---- 出發地和車程 ----
   const option = (value, text) => {
@@ -766,7 +799,8 @@
     if (text) $('trip').open = true;
   }
   let asking = 0; // 連續換出發地時，只認最後一次
-  async function setOrigin(county, town) {
+  // quiet：打開網頁時套用上次的選擇，不算使用者改設定，不送 GA
+  async function setOrigin(county, town, quiet) {
     const mine = ++asking;
     const c = driveIndex.counties.find((x) => x.name === county);
     const times = c && c.towns.includes(town) ? await loadCounty(c) : null;
@@ -781,6 +815,7 @@
     if (!driveFailed) saveDrive();
     render();
     showDetail();
+    if (!quiet) trackSettings();
   }
   $('trip').hidden = !driveIndex;
   $('driveLimit').disabled = true;
@@ -824,6 +859,7 @@
       driveLimit = $('driveLimit').value ? Number($('driveLimit').value) : null;
       saveDrive();
       render();
+      trackSettings();
     };
   }
   $('sheetClose').onclick = () => { closeSheet(); unselect(); };
@@ -861,7 +897,7 @@
       $('originCounty').value = c.name;
       fillTowns(c);
       $('originTown').value = saved.town;
-      $('originTown').onchange();
+      setOrigin(c.name, saved.town, true);
     }
   }
   // 一開始把台灣本島和澎湖放進沒被面板擋住的範圍
