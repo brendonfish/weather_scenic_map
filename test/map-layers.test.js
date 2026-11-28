@@ -877,3 +877,21 @@ test('S-13 手機注音選字：每個 input 都還在組字中，選完字只�
   // 沒有 oncompositionend 這個屬性，設了也不會觸發
   assert.doesNotMatch(html, /\.oncompositionend\s*=/);
 });
+
+// ---- 卡片 https://trello.com/c/TK95HJgC ：景點資訊最下面那行拿掉室內戶外字樣（跟標籤重複，Ray 2026-11-29） ----
+
+test('T-1 第 1 層景點：最下面那行只有縣市鄉鎮和遊客人次，不再寫室內戶外；標籤還在', async () => {
+  const settings = [['戶外', '好天氣才去', '戶外'], ['室內', '雨天備案', '室內'], ['室內外都有', '不分', '室內戶外都有'], ['商圈、夜市、老街（戶外街區）', '好天氣才去', '戶外']];
+  for (const [setting, weatherFit, tag] of settings) {
+    for (const narrow of [false, true]) {
+      const attractions = [place({ id: 'A1', name: '一層', layer: 1, lat: 25.04, lng: 121.50, setting, weatherFit, visitors: 12345 })];
+      const { els, rec } = await runPage(forecast, { attractions, zoom: 9, narrow });
+      rec.markers[0].handlers.click();
+      const box = narrow ? els.sheetBody.innerHTML : rec.popupHtml;
+      const meta = box.match(/<div class="meta">([^<]*)<\/div>/);
+      assert.ok(meta, setting);
+      assert.equal(meta[1], '臺北市萬華區 · 2025 遊客 12,345 人次', `${setting}（${narrow ? '手機' : '桌機'}）`);
+      assert.match(box, new RegExp('<div class="tags">.*<span>' + tag + '</span>'), `${setting} 的標籤還在`);
+    }
+  }
+});

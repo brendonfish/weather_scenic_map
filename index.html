@@ -432,7 +432,8 @@
     const tags = [...types, MapLayers.FIT_LABELS[s.weatherFit] || s.weatherFit].filter(Boolean);
     if (tags.length) html += '<div class="tags">' + tags.map((t) => `<span>${esc(t)}</span>`).join('') + '</div>';
     // 2025 遊客人次只有第 1 層（原本的熱門景點）有
-    const meta = [esc(s.county) + esc(s.town), s.setting ? esc(s.setting) : '',
+    // 室內戶外不寫在這行：標籤已經有（天氣適配：戶外／室內／室內戶外都有）
+    const meta = [esc(s.county) + esc(s.town),
       s.layer === 1 && s.visitors !== undefined ? `2025 遊客 ${Number(s.visitors).toLocaleString('zh-TW')} 人次` : ''].filter(Boolean);
     html += `<div class="meta">${meta.join(' · ')}</div>`;
     const site = safeUrl(more.website);
