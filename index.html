@@ -129,6 +129,11 @@
   .custom-actions button { flex: 1; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
   .custom-actions button#customAdd { background: var(--ink); color: #fff; border-color: var(--ink); }
   .custom-actions button:disabled { background: var(--bg-2); color: var(--line); border-color: var(--hair); cursor: default; }
+  /* 「加入」有 id，上面那條灰色蓋不過它的黑底，要另外寫 */
+  .custom-actions button#customAdd:disabled { background: var(--bg-2); color: var(--line); border-color: var(--hair); }
+  .custom-how { margin-top: 2px; font-size: 13px; }
+  .custom-how #customHowBody { margin-left: 8px; }
+  .custom-how .note { margin: 0 0 4px; }
   .detail .custom-del { margin-top: 8px; font-size: 13px; }
   .detail .custom-del button { min-height: 36px; margin: 4px 6px 0 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
   .filters .opts { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
@@ -320,6 +325,17 @@
       <label>名稱<input type="text" id="customName" maxlength="40" autocomplete="off"></label>
       <label>位置<input type="text" id="customPos" placeholder="貼上 Google 地圖網址或座標，例如 23.88, 121.59" autocomplete="off"></label>
       <p class="note" id="customPosNote" role="status"></p>
+      <!-- 不用 <details>：篩選面板本身是 <details>，裡面再放會讓「篩選面板到哪裡結束」對不起來 -->
+      <div class="custom-how">
+        <button type="button" class="linkish" id="customHowBtn" aria-expanded="false" aria-controls="customHowBody">怎麼從 Google 地圖拿？</button>
+        <div id="customHowBody" hidden>
+          <button type="button" class="linkish" id="customHowPhoneBtn" aria-controls="customHowPhone">手機</button>
+          <p class="note" id="customHowPhone" hidden>在 Google 地圖長按想去的地點，上方搜尋列會出現座標，點一下複製，回來貼上。不要用「分享」按鈕（分享出來的短網址讀不到位置）。</p>
+          <button type="button" class="linkish" id="customHowDeskBtn" aria-controls="customHowDesk">電腦</button>
+          <p class="note" id="customHowDesk" hidden>在 Google 地圖點開地點，複製瀏覽器網址列的整串網址，回來貼上。</p>
+        </div>
+      </div>
+      <a class="linkish" id="customSearchLink" href="https://www.google.com/maps" target="_blank" rel="noopener">開 Google 地圖找</a>
       <label>戶外或室內<select id="customFit"><option value="好天氣才去">戶外</option><option value="雨天備案">室內</option><option value="不分">室內戶外都有</option></select></label>
       <div class="custom-actions"><button type="button" id="customAdd" disabled>加入</button><button type="button" id="customCancel">取消</button></div>
       <p class="note" id="customMsg" role="status"></p>
@@ -385,6 +401,9 @@
   // 自訂景點（卡片 8KzHDkxS）：使用者自己從 Google 地圖帶進來的地點，只存在這台瀏覽器。跟熱門景點同一層、帶那個鄉鎮的預報。
   // lib/custom-spots.js 沒載到（例如 VM 同步程式還沒更新）或車程索引沒載到（要靠它對鄉鎮）時，入口不出現。
   const customOn = typeof CustomSpots !== 'undefined';
+  // 加的入口還要有 2/3 加的讀網址函式：舊版 lib 配新網頁時（瀏覽器快取、VM 還沒同步）入口不出現，不會點了才壞；
+  // 已經存的自訂景點照樣畫（只看 customOn）
+  const customFormOn = customOn && typeof CustomSpots.searchUrl === 'function' && typeof CustomSpots.isMobile === 'function';
   const customStore = (() => { try { return window.localStorage; } catch (e) { return undefined; } })();
   const forecastFor = (county, town) => (data.towns || {})[SpotJoin.townKey(county, town)] || null;
   const loadedCustom = customOn ? CustomSpots.load(customStore) : { ok: true, spots: [] };
@@ -903,8 +922,9 @@
   }
 
   // ---- 自訂景點（卡片 8KzHDkxS）：表單、加入、刪除 ----
-  const customEntry = () => customOn && Boolean(window.DRIVE_INDEX);
+  const customEntry = () => customFormOn && Boolean(window.DRIVE_INDEX);
   let customPos = null;    // 位置那格讀到的 { lat, lng, input, loc }
+  let autoName = null;     // 上一次從網址自動填進名稱格的字（使用者沒改過，換網址時才跟著換）
   let customDelFor = null; // 資訊框裡「確定刪除？」開在哪個自訂景點
   function customDelHtml(s) {
     if (!s.custom) return '';
@@ -913,7 +933,8 @@
       : `<div class="custom-del"><button type="button" data-custom-del="${esc(s.id)}">刪除這個自訂景點</button></div>`;
   }
   // 位置那格或名稱改了：馬上讀位置、說讀到哪裡或讀不到的原因；讀到位置、也有名稱才能按「加入」
-  function updateCustom() {
+  // fromPos：是位置那格改了才可能自動填名稱（名稱格自己改的時候不填，不然刪光會馬上被填回去）
+  function updateCustom(fromPos) {
     // 上一次被擋下的訊息（重複、滿了）改了就收掉；存不了的提示留著
     $('customMsg').textContent = customOk ? '' : CustomSpots.STORAGE_FAIL_TEXT;
     const text = String($('customPos').value || '').trim();
@@ -922,7 +943,19 @@
     if (text) {
       const p = CustomSpots.parsePosition(text);
       const loc = p.ok ? CustomSpots.locate(window.DRIVE_INDEX, p.lat, p.lng) : null;
-      if (!p.ok) note = CustomSpots.BAD_TEXT;
+      // 貼電腦版長網址：名稱格是空的、或還是上一次自動填的，才填入網址裡的地點名稱（卡片 csFi7kV4）；
+      // 座標不在台灣就不填。照「字」截，不切在罕見字中間。
+      // 位置換成沒有名稱的網址、座標、或台灣以外：上一次自動填的名稱清掉（不要舊名稱配新位置）
+      const cur = String($('customName').value || '').trim();
+      const auto = cur && cur === autoName;
+      if (fromPos && p.ok && p.name && loc && (!cur || auto)) {
+        autoName = CustomSpots.clipName(p.name).trim();
+        $('customName').value = autoName;
+      } else if (fromPos && auto) {
+        autoName = null;
+        $('customName').value = '';
+      }
+      if (!p.ok) note = p.reason === 'short' ? CustomSpots.SHORT_TEXT : CustomSpots.BAD_TEXT;
       else if (!loc) note = CustomSpots.OUTSIDE_TEXT;
       else {
         customPos = { ...p, loc };
@@ -933,12 +966,19 @@
     }
     $('customPosNote').textContent = note;
     $('customAdd').disabled = !(customPos && String($('customName').value || '').trim());
+    // 「開 Google 地圖找」跟著名稱格換搜尋字
+    $('customSearchLink').href = CustomSpots.searchUrl($('customName').value);
   }
   // prefill：從搜尋「從 Google 地圖加進來」打開時，名稱先帶入剛搜的字
   function openCustom(prefill) {
     $('customForm').hidden = false;
     $('filters').open = true;
-    if (prefill !== undefined) $('customName').value = prefill;
+    // 從搜尋帶入名稱時，名稱是使用者的字，不是自動填的；沒有帶入時表單內容留著，自動填的照樣認得
+    if (prefill !== undefined) { $('customName').value = prefill; autoName = null; }
+    // 「怎麼從 Google 地圖拿？」：依手機或電腦先展開對應的那段
+    const phone = CustomSpots.isMobile(window.navigator);
+    $('customHowPhone').hidden = !phone;
+    $('customHowDesk').hidden = phone;
     $('customMsg').textContent = customOk ? '' : CustomSpots.STORAGE_FAIL_TEXT;
     updateCustom();
   }
@@ -1025,10 +1065,18 @@
   }
   $('customOpen').hidden = !customEntry();
   $('customOpen').onclick = () => openCustom();
-  $('customName').oninput = () => updateCustom();
-  $('customPos').oninput = () => updateCustom();
+  $('customName').oninput = () => updateCustom(false);
+  $('customPos').oninput = () => updateCustom(true);
   $('customAdd').onclick = () => addCustom();
   $('customCancel').onclick = () => { $('customForm').hidden = true; };
+  // 「怎麼從 Google 地圖拿？」：點了打開說明；手機、電腦兩段各自可以開關
+  $('customHowBtn').onclick = () => {
+    const open = $('customHowBody').hidden;
+    $('customHowBody').hidden = !open;
+    $('customHowBtn').setAttribute('aria-expanded', String(open));
+  };
+  $('customHowPhoneBtn').onclick = () => { $('customHowPhone').hidden = !$('customHowPhone').hidden; };
+  $('customHowDeskBtn').onclick = () => { $('customHowDesk').hidden = !$('customHowDesk').hidden; };
 
   function closeSheet() {
     $('sheet').hidden = true;
