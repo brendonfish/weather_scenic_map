@@ -118,6 +118,19 @@
   #searchResults button { display: block; width: 100%; min-height: 36px; margin-top: 4px; padding: 0 8px; text-align: left;
     border: 1px solid var(--hair); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
   #searchResults button span { color: var(--ink-2); }
+  /* 自訂景點（卡片 8KzHDkxS）：搜尋框下面的入口和表單 */
+  .linkish { display: inline-flex; align-items: center; min-height: 36px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+  #searchResults .linkish { margin-top: 2px; }
+  .custom-form { margin-top: 6px; padding: 8px; border: 1px solid var(--hair); border-radius: 8px; background: var(--bg); }
+  .filters .custom-form label { display: block; min-height: 0; margin-top: 6px; font-size: 13px; color: var(--ink-2); cursor: default; }
+  .filters .custom-form input, .filters .custom-form select { display: block; width: 100%; height: auto; flex: none; box-sizing: border-box; min-height: 40px; margin-top: 2px; padding: 0 8px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
+  .custom-actions { display: flex; gap: 6px; margin-top: 8px; }
+  .custom-actions button { flex: 1; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
+  .custom-actions button#customAdd { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .custom-actions button:disabled { background: var(--bg-2); color: var(--line); border-color: var(--hair); cursor: default; }
+  .detail .custom-del { margin-top: 8px; font-size: 13px; }
+  .detail .custom-del button { min-height: 36px; margin: 4px 6px 0 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
   .filters .opts { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
   .filters label { display: flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; font-size: 13px; }
   .filters input { width: 18px; height: 18px; margin: 0; flex: none; }
@@ -302,6 +315,15 @@
       <button type="button" id="searchClear" aria-label="清除搜尋">清除</button>
     </div>
     <div id="searchResults" aria-live="polite"></div>
+    <button type="button" class="linkish" id="customOpen" hidden>加自訂景點</button>
+    <div class="custom-form" id="customForm" hidden>
+      <label>名稱<input type="text" id="customName" maxlength="40" autocomplete="off"></label>
+      <label>位置<input type="text" id="customPos" placeholder="貼上 Google 地圖網址或座標，例如 23.88, 121.59" autocomplete="off"></label>
+      <p class="note" id="customPosNote" role="status"></p>
+      <label>戶外或室內<select id="customFit"><option value="好天氣才去">戶外</option><option value="雨天備案">室內</option><option value="不分">室內戶外都有</option></select></label>
+      <div class="custom-actions"><button type="button" id="customAdd" disabled>加入</button><button type="button" id="customCancel">取消</button></div>
+      <p class="note" id="customMsg" role="status"></p>
+    </div>
     <p class="group">類型</p>
     <div class="opts" id="typeFilters"></div>
     <p class="group">天氣適配</p>
@@ -332,6 +354,7 @@
 <!-- 事先算好的車程（scripts/build-drive-times.js 產出）。這裡只載入選單要用的索引，各縣市的車程選了出發地才載入 -->
 <script src="drive/index.js"></script>
 <script src="lib/drive-time.js"></script>
+<script src="lib/custom-spots.js"></script>
 <script>
 (async function () {
   // 依縮放選層、畫面上限、合併距離的設定值（lib/map-layers.js）；window.MAP_CONFIG 可以換掉（測試用）
@@ -359,6 +382,15 @@
   }
   // 預報按鄉鎮存，景點自己記鄉鎮：接起來。四層都接，要畫哪幾層照縮放決定。
   data = SpotJoin.join(data, attractions, 4);
+  // 自訂景點（卡片 8KzHDkxS）：使用者自己從 Google 地圖帶進來的地點，只存在這台瀏覽器。跟熱門景點同一層、帶那個鄉鎮的預報。
+  // lib/custom-spots.js 沒載到（例如 VM 同步程式還沒更新）或車程索引沒載到（要靠它對鄉鎮）時，入口不出現。
+  const customOn = typeof CustomSpots !== 'undefined';
+  const customStore = (() => { try { return window.localStorage; } catch (e) { return undefined; } })();
+  const forecastFor = (county, town) => (data.towns || {})[SpotJoin.townKey(county, town)] || null;
+  const loadedCustom = customOn ? CustomSpots.load(customStore) : { ok: true, spots: [] };
+  let customList = loadedCustom.spots;
+  let customOk = loadedCustom.ok; // false：讀不到或存不了，表單提示「這個瀏覽器存不了自訂景點」
+  if (customOn) data.spots.push(...customList.map((r) => CustomSpots.toSpot(r, forecastFor)));
 
   // 桌機先把「圖例說明與設定」打開；手機收著，地圖才看得到
   // 降雨機率說明、出發地與車程、圖例說明與設定：桌機打開、手機收起
@@ -379,13 +411,16 @@
   const today = data.source === 'fixture' ? data.days[0] : nowTaipei;
   let dayIndex = DayLabels.defaultIndex(data.days, today);
   // 同名、同縣市鄉鎮的景點不只一個：規劃路線用名稱分不出是哪一個，改用座標
-  const placeKey = (s) => s.name + '|' + s.county + s.town;
-  const sameNamePlace = (() => {
+  // 「台」「臺」當同一個字（自訂景點的縣市來自車程索引，寫「台」；觀光署資料兩種都有）
+  const placeKey = (s) => s.name + '|' + String(s.county ?? '').replace(/臺/g, '台') + s.town;
+  const sameNamePlace = new Set();
+  // 加入、刪除自訂景點以後要重算（景點清單變了）
+  function rebuildSameNamePlace() {
     const seen = new Set();
-    const dup = new Set();
-    data.spots.forEach((s) => { const k = placeKey(s); if (seen.has(k)) dup.add(k); seen.add(k); });
-    return dup;
-  })();
+    sameNamePlace.clear();
+    data.spots.forEach((s) => { const k = placeKey(s); if (seen.has(k)) sameNamePlace.add(k); seen.add(k); });
+  }
+  rebuildSameNamePlace();
   let selected = null;     // 目前打開資訊的景點；切換日期時留著，方便比較同一個景點
   let reopening = false;   // 程式自己換資訊框內容時，不要當成使用者關掉
   const layer = L.layerGroup().addTo(map);
@@ -452,7 +487,8 @@
   function track(name, params) {
     try { if (typeof window.gtag === 'function') window.gtag('event', name, params); } catch (e) { /* GA 出錯不影響網頁 */ }
   }
-  const spotParams = (s) => ({ spot_name: s.name, spot_layer: s.layer, county: s.county, town: s.town });
+  // 自訂景點：名稱照送（Ray 2026-11-29 決定），多帶 custom: true
+  const spotParams = (s) => ({ spot_name: s.name, spot_layer: s.layer, county: s.county, town: s.town, ...(s.custom ? { custom: true } : {}) });
   // 使用者改了出發地、車程上限、篩選條件或日期
   function trackSettings() {
     const f = filterState();
@@ -512,10 +548,11 @@
       html += `<div class="${day.cold ? 'is-cold' : ''}">最低體感 ${day.minAT === null ? '—' : esc(day.minAT) + '°C'}` +
         `${day.cold ? ' · 偏冷' : ''}</div>`;
     }
-    const minutes = origin ? minutesTo(s.county, s.name) : undefined;
+    // 自訂景點沒有算好的車程（車程用「縣市|名稱」查，同名的熱門景點會被當成它）
+    const minutes = origin && !s.custom ? minutesTo(s.county, s.name) : undefined;
     if (minutes !== undefined) html += `<div class="when">${esc(DriveTime.durationText(origin.county + origin.town, minutes))}</div>`;
     if (more.excerpt) html += `<div class="excerpt">${esc(more.excerpt)}</div>`;
-    const tags = [...types, MapLayers.FIT_LABELS[s.weatherFit] || s.weatherFit].filter(Boolean);
+    const tags = [s.custom ? '自訂景點' : '', ...types, MapLayers.FIT_LABELS[s.weatherFit] || s.weatherFit].filter(Boolean);
     if (tags.length) html += '<div class="tags">' + tags.map((t) => `<span>${esc(t)}</span>`).join('') + '</div>';
     // 2025 遊客人次只有第 1 層（原本的熱門景點）有
     // 室內戶外不寫在這行：標籤已經有（天氣適配：戶外／室內／室內戶外都有）
@@ -526,7 +563,7 @@
     if (site) html += `<a class="site" href="${esc(site)}" target="_blank" rel="noopener">官方網站</a>`;
     return html + '<div class="actions">' +
       `<a class="route" href="${esc(SpotView.routeUrl(s, { ambiguous: sameNamePlace.has(placeKey(s)) }))}" target="_blank" rel="noopener">用 Google 地圖規劃路線</a>` +
-      tripButtonHtml(s) + '</div>' + tripPickHtml(s) + '</div>';
+      tripButtonHtml(s) + '</div>' + tripPickHtml(s) + customDelHtml(s) + '</div>';
   }
 
 
@@ -865,6 +902,134 @@
     });
   }
 
+  // ---- 自訂景點（卡片 8KzHDkxS）：表單、加入、刪除 ----
+  const customEntry = () => customOn && Boolean(window.DRIVE_INDEX);
+  let customPos = null;    // 位置那格讀到的 { lat, lng, input, loc }
+  let customDelFor = null; // 資訊框裡「確定刪除？」開在哪個自訂景點
+  function customDelHtml(s) {
+    if (!s.custom) return '';
+    return customDelFor === s.id
+      ? `<div class="custom-del" role="group">確定刪除「${esc(s.name)}」？<br><button type="button" data-custom-del-yes="${esc(s.id)}">刪除</button><button type="button" data-custom-del-no>取消</button></div>`
+      : `<div class="custom-del"><button type="button" data-custom-del="${esc(s.id)}">刪除這個自訂景點</button></div>`;
+  }
+  // 位置那格或名稱改了：馬上讀位置、說讀到哪裡或讀不到的原因；讀到位置、也有名稱才能按「加入」
+  function updateCustom() {
+    // 上一次被擋下的訊息（重複、滿了）改了就收掉；存不了的提示留著
+    $('customMsg').textContent = customOk ? '' : CustomSpots.STORAGE_FAIL_TEXT;
+    const text = String($('customPos').value || '').trim();
+    customPos = null;
+    let note = '';
+    if (text) {
+      const p = CustomSpots.parsePosition(text);
+      const loc = p.ok ? CustomSpots.locate(window.DRIVE_INDEX, p.lat, p.lng) : null;
+      if (!p.ok) note = CustomSpots.BAD_TEXT;
+      else if (!loc) note = CustomSpots.OUTSIDE_TEXT;
+      else {
+        customPos = { ...p, loc };
+        note = CustomSpots.foundText(loc, p.lat, p.lng);
+        // 預報只算有觀光署景點的鄉鎮（約 23 個鄉鎮沒有）：先說會是灰色，還是可以加
+        if (!forecastFor(loc.county, loc.town)) note += '。這個鄉鎮目前沒有天氣預報，會顯示灰色。';
+      }
+    }
+    $('customPosNote').textContent = note;
+    $('customAdd').disabled = !(customPos && String($('customName').value || '').trim());
+  }
+  // prefill：從搜尋「從 Google 地圖加進來」打開時，名稱先帶入剛搜的字
+  function openCustom(prefill) {
+    $('customForm').hidden = false;
+    $('filters').open = true;
+    if (prefill !== undefined) $('customName').value = prefill;
+    $('customMsg').textContent = customOk ? '' : CustomSpots.STORAGE_FAIL_TEXT;
+    updateCustom();
+  }
+  function addCustom() {
+    const name = String($('customName').value || '').trim();
+    if (!customPos || !name) return;
+    const r = CustomSpots.makeRecord({ name, lat: customPos.lat, lng: customPos.lng, county: customPos.loc.county, town: customPos.loc.town, weatherFit: $('customFit').value, now: Date.now() });
+    const res = CustomSpots.add(customList, r);
+    if (res.error === 'full') { $('customMsg').textContent = CustomSpots.FULL_TEXT; return; }
+    if (res.error === 'dup') { $('customMsg').textContent = CustomSpots.dupText(res.existing); return; }
+    customList = res.list;
+    customOk = CustomSpots.save(customStore, customList);
+    const spot = CustomSpots.toSpot(r, forecastFor);
+    data.spots.push(spot);
+    byId.set(spot.id, spot);
+    rebuildSameNamePlace();
+    track('add_custom_spot', CustomSpots.gaParams(r, customPos.input));
+    $('customName').value = '';
+    $('customPos').value = '';
+    $('customPosNote').textContent = '';
+    $('customAdd').disabled = true;
+    customPos = null;
+    // 搜尋的字清掉（從搜不到那裡加進來時，搜尋字多半跟名稱不一樣，留著新景點會被篩掉）
+    $('search').value = '';
+    backList = null;
+    pickList = null;
+    selected = spot;
+    map.setView([spot.lat, spot.lng], Math.max(map.getZoom(), 13), { animate: false });
+    render();
+    // 被其他篩選條件或車程上限藏起來、或存不進瀏覽器：表單留著說明，不要什麼都沒發生
+    const msgs = [];
+    if (!customOk) msgs.push(CustomSpots.STORAGE_FAIL_TEXT + '，關掉網頁就會不見。');
+    if (selected !== spot) msgs.push(`已加入「${spot.name}」，但被篩選條件藏起來了，先清除篩選或車程上限。`);
+    $('customForm').hidden = msgs.length === 0;
+    $('customMsg').textContent = msgs.join('');
+    if (selected === spot) {
+      // 手機：篩選面板收起來，地圖和新的點才看得到
+      if (narrow()) $('filters').open = false;
+      showDetail();
+    }
+  }
+  function deleteCustom(id) {
+    customList = CustomSpots.remove(customList, id);
+    customOk = CustomSpots.save(customStore, customList);
+    if (!customOk) notice(CustomSpots.STORAGE_FAIL_TEXT + '，重新整理後刪掉的景點會回來。');
+    const i = data.spots.findIndex((x) => x.id === id && x.custom);
+    if (i >= 0) data.spots.splice(i, 1);
+    byId.delete(id);
+    rebuildSameNamePlace();
+    customDelFor = null;
+    selected = null;
+    closeSheet();
+    map.closePopup();
+    render();
+    // 在行程裡的也一起移除（不留「已下架」）
+    if (tripOn && Trip.dayOf(trip, id) >= 0) { trip = Trip.remove(trip, id); tripChanged(); }
+  }
+  // 另一個分頁加了或刪了自訂景點：這個分頁跟著換，之後再存才不會把那邊的蓋掉
+  function syncCustom() {
+    const r = CustomSpots.load(customStore);
+    if (!r.ok) return;
+    customList = r.spots;
+    for (let i = data.spots.length - 1; i >= 0; i--) if (data.spots[i].custom) { byId.delete(data.spots[i].id); data.spots.splice(i, 1); }
+    customList.forEach((x) => { const sp = CustomSpots.toSpot(x, forecastFor); data.spots.push(sp); byId.set(sp.id, sp); });
+    rebuildSameNamePlace();
+    if (selected && selected.custom && !byId.has(selected.id)) { selected = null; closeSheet(); map.closePopup(); }
+    else if (selected && selected.custom) selected = byId.get(selected.id);
+    render();
+    if (tripOn) renderTrip();
+  }
+  if (customOn && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (e) => { if (!e || e.key === null || e.key === CustomSpots.STORAGE_KEY) syncCustom(); });
+  }
+  // 自訂景點的按鈕（在 document 的捕獲階段接，回傳 true 代表處理掉了）
+  function customClick(closest) {
+    if (!customOn) return false;
+    if (closest('[data-custom-open]')) { openCustom($('search').value.trim()); return true; }
+    const yes = closest('[data-custom-del-yes]');
+    if (yes) { deleteCustom(yes.dataset.customDelYes); return true; }
+    if (closest('[data-custom-del-no]')) { customDelFor = null; if (selected) refreshDetail(true); return true; }
+    const del = closest('[data-custom-del]');
+    if (del) { customDelFor = del.dataset.customDel; if (selected) refreshDetail(true); return true; }
+    return false;
+  }
+  $('customOpen').hidden = !customEntry();
+  $('customOpen').onclick = () => openCustom();
+  $('customName').oninput = () => updateCustom();
+  $('customPos').oninput = () => updateCustom();
+  $('customAdd').onclick = () => addCustom();
+  $('customCancel').onclick = () => { $('customForm').hidden = true; };
+
   function closeSheet() {
     $('sheet').hidden = true;
     document.documentElement.style.setProperty('--sheet-h', '0px');
@@ -902,6 +1067,7 @@
   function showDetail() {
     if (!selected) return;
     if (pickFor !== selected.id) { pickFor = null; pickMsg = ''; }
+    if (customDelFor !== selected.id) customDelFor = null;
     loadDetails();
     openPanel(detailHtml(selected, dayOf(selected)), [selected.lat, selected.lng]);
   }
@@ -987,6 +1153,8 @@
     // 行程的按鈕處理完就不再往下傳：資訊框的內容已經換掉，被點的按鈕不在畫面上了，
     // Leaflet 往上找不到資訊框，會把這次點擊當成點地圖，把資訊框關掉。連結照常打開（不擋預設動作）。
     if (tripClick(closest)) { if (e.stopPropagation) e.stopPropagation(); return; }
+    // 自訂景點的按鈕：處理完也不往下傳（資訊框的內容換掉了，Leaflet 會當成點地圖把資訊框關掉）
+    if (customClick(closest)) { if (e.stopPropagation) e.stopPropagation(); return; }
     // 「用 Google 地圖規劃路線」：記一筆，連結照常打開
     if (closest('a.route')) return trackRoute();
     if (closest('[data-back-list]')) {
@@ -1026,7 +1194,7 @@
   // 資訊框被關掉（按 ×、點地圖、點別的點）。點別的點時 Leaflet 先關資訊框、再把點擊送到那個點，
   // 這時馬上重畫會把被點的點拿掉、點擊就送不到；所以等這次點擊處理完再重畫。
   function unselect() {
-    if (!reopening) { pickList = null; backList = null; }
+    if (!reopening) { pickList = null; backList = null; customDelFor = null; }
     if (reopening || !selected) return;
     const was = selected;
     selected = null;
@@ -1053,11 +1221,12 @@
     const shown = MapLayers.applyFilters(candidates, filters, SpotView.colorOf, dayIndex);
     // 選了出發地又選了車程上限，才用車程篩；到不了的景點（例如離島）這時也拿掉。
     // 車程只算了第 1 層的熱門景點，其他層這時沒有車程，先不顯示。
-    const drive = origin && driveLimit !== null ? DriveTime.apply(shown, minutesTo, driveLimit) : null;
+    const drive = origin && driveLimit !== null ? DriveTime.apply(shown.filter((s) => !s.custom), minutesTo, driveLimit) : null;
     const visible = drive ? drive.visible : shown;
     // 目前打開資訊的景點被篩掉了，資訊也一起收起來
     if (selected && !visible.includes(selected)) {
       selected = null;
+      customDelFor = null; // 手機的底部面板關掉時不會走 unselect，這裡也要清
       closeSheet();
       map.closePopup();
     }
@@ -1114,18 +1283,20 @@
     }
     // 摘要只算熱門景點（第 1 層），拖動、縮放地圖時不會跟著跳
     // 平常只算熱門景點（第 1 層），拖動、縮放時數字不會跳；有搜尋時算搜到的全部（搜到的可能都不在第 1 層）
-    const summary = SpotView.summarize(filters.terms.length ? visible : visible.filter((s) => s.layer === 1), dayIndex);
+    // 自訂景點不算進摘要（摘要講的是熱門景點）
+    const summary = SpotView.summarize(filters.terms.length ? visible : visible.filter((s) => s.layer === 1 && !s.custom), dayIndex);
     $('summary').textContent = drive ? DriveTime.summaryText(summary, driveLimit)
       : filters.terms.length ? '搜到 ' + summary.total + ' 個景點' + (summary.green ? ' · ' + summary.green + ' 個不太會下雨' : '')
       : SpotView.summaryText(summary);
-    const noTime = drive ? shown.filter((s) => s.layer !== 1).length : 0;
+    const noTime = drive ? shown.filter((s) => s.layer !== 1 || s.custom).length : 0;
     const driveNote = driveFailed ? '車程資料暫時讀不到，請稍後重新整理。'
       : [drive && drive.unreachable ? `有 ${drive.unreachable} 個景點開車到不了（例如離島），沒有列入。` : '',
         noTime ? '車程只算了熱門景點，其他景點選了車程上限時先不顯示。' : ''].filter(Boolean).join('');
     $('driveNote').textContent = driveNote;
     $('driveNote').hidden = !driveNote;
     // 這天沒有灰色的景點，圖例就不用佔一格
-    $('legendGray').hidden = summary.gray === 0;
+    // 自訂景點不算進摘要，但地圖上有灰色的自訂景點時，灰色圖例也要出現
+    $('legendGray').hidden = summary.gray === 0 && !visible.some((s) => s.custom && SpotView.colorOf(s, dayIndex) === 'gray');
     // 出發地與車程收起來也看得到目前的選擇
     $('tripState').textContent = '：' + (origin ? origin.county + origin.town + (driveLimit ? ' · ' + DriveTime.limitText(driveLimit).replace(/ /g, '\u00a0') : '')
       : driveFailed ? $('originCounty').value + $('originTown').value + '（車程讀不到）' : '未設定');
@@ -1138,7 +1309,9 @@
     // 搜尋結果清單：全台符合的，先層後資料豐富度，列前 20 個；點了把地圖移過去、打開那個景點
     searchCount = visible.length; // GA 的 search 事件用
     let results = '';
-    if (filters.terms.length && !visible.length) results = '<p class="note">找不到符合的景點</p>';
+    if (filters.terms.length && !visible.length) {
+      results = '<p class="note">找不到符合的景點</p>' + (customEntry() ? '<button type="button" class="linkish" data-custom-open>從 Google 地圖加進來</button>' : '');
+    }
     else if (filters.terms.length) {
       const top = MapLayers.rank(visible).slice(0, 20);
       results = '<p class="note">共 ' + visible.length + ' 個符合' + (visible.length > 20 ? '（列出前 20 個）' : '') + '</p>' +
