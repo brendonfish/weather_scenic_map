@@ -708,7 +708,8 @@
         h += `<li data-trip-row="${esc(x.id)}"><div class="tp-item">` + (ro ? '' : `<span class="tp-grip" data-trip-grip="${esc(x.id)}" title="拖曳排序" aria-hidden="true">⋮⋮</span>`) +
           (x.spot
             ? `<i class="dot c-${w.color}"></i><button type="button" class="tp-name" data-trip-goto="${esc(x.id)}">${esc(x.spot.name)}<small>${esc(w.text)}</small></button>`
-            : `<i class="dot c-gray"></i><span class="tp-gone">${esc(Trip.GONE_TEXT)}</span>`) +
+            // 舊版 lib/trip.js（沒有 missingText，瀏覽器快取或 VM 還沒同步）照舊寫「已下架」，不讓網頁丟錯
+            : `<i class="dot c-gray"></i><span class="tp-gone">${esc(typeof Trip.missingText === 'function' ? Trip.missingText(x.id) : Trip.GONE_TEXT)}</span>`) +
           (ro ? '' : `<button type="button" class="tp-more" data-trip-menu="${esc(x.id)}" aria-label="換天或刪除" aria-expanded="${tripUi.menu === x.id}">⋯</button>`) + '</div>';
         if (!ro && tripUi.menu === x.id) {
           const op = (o, text, off) => `<button type="button" class="tp-btn" data-trip-item="${esc(x.id)}" data-trip-op="${o}"${off ? ' disabled' : ''}>${text}</button>`;
@@ -1035,6 +1036,8 @@
     render();
     // 在行程裡的也一起移除（不留「已下架」）
     if (tripOn && Trip.dayOf(trip, id) >= 0) { trip = Trip.remove(trip, id); tripChanged(); }
+    // 看分享的行程時，面板畫的是分享的行程：自己的行程沒變也要重畫（那一站改成「分享者自訂的景點」、路線拿掉它）
+    else if (tripOn) renderTrip();
   }
   // 另一個分頁加了或刪了自訂景點：這個分頁跟著換，之後再存才不會把那邊的蓋掉
   function syncCustom() {
