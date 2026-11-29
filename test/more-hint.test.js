@@ -170,3 +170,10 @@ test('MH-17 舊版 lib/map-layers.js 配新網頁（瀏覽器快取、VM 還沒�
   assert.notEqual(els.summary.textContent, '', '摘要照常');
   assert.equal(els.moreHint.hidden, true);
 });
+
+test('MH-18 面板 #info 拿掉舊的「還有 N 個景點，拉近才看得到」，只留地圖上的提示（Ray 2026-11-30）', async () => {
+  const { els } = await runPage(forecast, { attractions: spread(40), zoom: 8, mapConfig: { cap: 30, clusterPx: 0 } });
+  assert.equal(hint(els), '還有 10 個景點，拉近看', '地圖上的提示還在');
+  assert.match(els.info.textContent, /^顯示 30 \/ 40 個景點。/, '面板其他字照舊');
+  assert.doesNotMatch(els.info.textContent, /拉近才看得到/);
+});

@@ -1374,7 +1374,6 @@
     const marks = groups.length;
     $('info').textContent = `顯示 ${drawn} / ${candidates.length} 個景點` +
       (marks !== drawn ? `（畫面上 ${marks} 個點）` : '') + '。' +
-      (placed.overflow ? `還有 ${placed.overflow} 個景點，拉近才看得到。` : '') +
       DayLabels.updatedText(data.generatedAt);
     if (dropBack && selected) refreshDetail(true);
     // 搜尋結果清單：全台符合的，先層後資料豐富度，列前 20 個；點了把地圖移過去、打開那個景點
