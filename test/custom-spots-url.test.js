@@ -334,3 +334,24 @@ test('CU-29 大頭針網址的度分秒有沒編碼的 \' 和 "：位置照樣�
   assert.equal(r.lat, 23.8801);
   assert.equal(r.name, undefined);
 });
+
+// ---------- 第 3 輪檢查找到、Ray 2026-11-29 決定繼續修的問題 ----------
+
+test('CU-30 店名有半形括號的網址（網址列複製出來括號是原樣）：位置和名稱都讀得到', () => {
+  const u = 'https://www.google.com/maps/place/%E6%98%9F%E5%B7%B4%E5%85%8B+(%E8%8A%B1%E8%93%AE%E9%96%80%E5%B8%82)/@23.8801,121.5912,17z/data=!3m1!4b1!4m6!3m5!1s0x3468:0x1!8m2!3d23.8812345!4d121.5923456!16s%2Fg%2F1abc?entry=ttu';
+  const r = C.parsePosition(u);
+  assert.equal(r.ok, true);
+  assert.equal(r.lat, 23.8812345);
+  assert.equal(r.name, '星巴克 (花蓮門市)');
+  // 整串被括號包住、後面接句號也照樣讀得到
+  assert.equal(C.parsePosition('（' + u + '）').ok, true);
+  assert.equal(C.parsePosition('(' + u + ')。').lat, 23.8812345);
+});
+
+test('CU-31 網址前面直接黏英數字、中文名稱已解碼且含「、」「」，都讀得到', () => {
+  assert.equal(C.parsePosition('Starbuckshttps://www.google.com/maps/place/Starbucks/@23.88,121.59,15z').lat, 23.88);
+  const r = C.parsePosition('https://www.google.com/maps/place/理想大地、渡假「飯店」/@23.88,121.59,15z');
+  assert.equal(r.ok, true);
+  assert.equal(r.name, '理想大地、渡假「飯店」');
+  assert.equal(C.parsePosition('notgoogle.com/maps/@23.88,121.59,15z').ok, false, '不是 Google 的網域照樣不收');
+});
