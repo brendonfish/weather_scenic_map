@@ -203,6 +203,13 @@
   }
 
   /* 我的行程（卡片 k05gtbMQ）：桌機放右上角、面板在右側不擋地圖；手機按鈕在左下、面板從下方拉起 */
+  /* 地圖左下角「還有 N 個景點，拉近看」（卡片 5JksitI8）：一行小字。
+     放在出處標示上方（--attr-h 由程式量出處標示的高度填），手機底部景點資訊打開時跟著往上讓。
+     z-index 比左側面板低：面板長到底時面板蓋在上面，提示不會蓋到面板裡的按鈕。 */
+  .more-hint { position: absolute; left: 10px; bottom: calc(var(--sheet-h) + var(--attr-h, 0px) + 6px); z-index: 999; min-height: 28px; padding: 0 10px;
+    border: 0; border-radius: 14px; background: rgb(251 251 250 / .9); box-shadow: var(--float); color: var(--ink-2);
+    font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .more-hint:focus-visible { outline: 3px solid var(--cold); outline-offset: -3px; }
   .trip-toggle { position: absolute; top: 10px; right: 10px; z-index: 1000; min-height: 44px; padding: 0 14px;
     border: 0; border-radius: 10px; background: var(--surface); box-shadow: var(--float); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
   .trip-toggle span { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--ink); color: #fff; font-size: 13px; }
@@ -270,6 +277,8 @@
     .sheet .picklist { max-height: none; overflow: visible; }
     /* 我的行程：按鈕在左下（底部景點資訊打開時往上讓），面板從下方拉起 */
     .trip-toggle { top: auto; right: auto; left: 10px; bottom: calc(var(--sheet-h) + 84px); }
+    /* 手機的出處標示佔滿整個寬度、左下角又有「我的行程」按鈕：提示放在按鈕上方 */
+    .more-hint { bottom: calc(var(--sheet-h) + 136px); }
     .trip-panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 60%; z-index: 1002; border-radius: 14px 14px 0 0; }
     .tp-share input { font-size: 16px; }
   }
@@ -351,6 +360,7 @@
   </details>
 </div>
 <div id="map" role="region" aria-label="台灣景點地圖"></div>
+<button type="button" class="more-hint" id="moreHint" hidden></button>
 <button type="button" class="trip-toggle" id="tripToggle" aria-expanded="false" aria-controls="tripPanel">我的行程<span id="tripCount" aria-label="個景點">0</span></button>
 <aside class="trip-panel" id="tripPanel" aria-label="我的行程" hidden></aside>
 <div class="sheet" id="sheet" hidden>
@@ -1332,6 +1342,14 @@
         .on('click', () => { backList = null; selected = s; render(); showDetail(); track('select_spot', { ...spotParams(s), source: 'map' }); })
         .addTo(layer);
     }
+    // 「還有 N 個景點，拉近看」：畫面範圍內、符合篩選的（不管縮放畫到第幾層）減掉單獨畫出來的（卡片 5JksitI8）
+    // 選了車程上限時只有熱門景點有車程，visible 已經是全部符合的；不然每一層都要算
+    const matchingAll = drive || maxLayer >= 4 ? visible : MapLayers.applyFilters(data.spots, filters, SpotView.colorOf, dayIndex);
+    // 已經拉到最近：再拉也拆不開座標疊在一起的景點（點了看名單），不再叫人拉近
+    const more = atMax() ? '' : MapLayers.moreText(MapLayers.moreCount(matchingAll.filter((s) => bounds.contains([s.lat, s.lng])).length, groups));
+    document.documentElement.style.setProperty('--attr-h', attributionHeight() + 'px');
+    $('moreHint').textContent = more;
+    $('moreHint').hidden = !more;
     // 摘要只算熱門景點（第 1 層），拖動、縮放地圖時不會跟著跳
     // 平常只算熱門景點（第 1 層），拖動、縮放時數字不會跳；有搜尋時算搜到的全部（搜到的可能都不在第 1 層）
     // 自訂景點不算進摘要（摘要講的是熱門景點）
@@ -1511,6 +1529,7 @@
   map.on('zoomstart', () => { if (!reopening) userMoved = true; });
   // 拖動、縮放地圖：重新決定畫哪些點（層、畫面上限、合併）
   map.on('moveend', () => render());
+  $('moreHint').onclick = () => map.zoomIn();
   // 手機轉向或視窗拉寬拉窄：景點資訊換到對的位置，圖例說明照新的寬度開或收
   mq.addEventListener('change', () => { openFolds(); showDetail(); });
   // 地圖放大，標記跟著變大，比較好點
