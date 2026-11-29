@@ -62,6 +62,8 @@ export async function runPage(input, { narrow = false, drive = null, storage = {
     panInside() { rec.calls.push('panInside'); },
     fitBounds(b, o) { rec.calls.push('fitBounds'); rec.lastFit = b; rec.lastFitOpts = o; map.loaded = true; },
     setView(c, z) { rec.calls.push('setView'); map.zoom = z; map.loaded = true; },
+    // 跟真的 Leaflet 一樣：以目前中心拉近一級（卡片 5JksitI8）
+    zoomIn() { rec.calls.push('zoomIn'); map.zoom += 1; },
     getZoom: () => map.zoom,
     getMaxZoom: () => 18,
     getBoundsZoom: () => (boundsZoom === null ? map.zoom + 2 : boundsZoom),
