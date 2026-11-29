@@ -176,7 +176,8 @@ test('L-11 網頁：畫面上限 30 個，太近的合併成帶數字的點；�
   assert.match(rec.popupHtml, /data-pick="N1"/);
   assert.match(rec.popupHtml, /data-pick="N2"/);
   assert.match(els.info.textContent, /畫面上 30 個點/);
-  assert.match(els.info.textContent, /拉近/);
+  // 「還有幾個、拉近看」從面板 #info 移到地圖上的提示（卡片 5JksitI8，Ray 2026-11-30 拿掉面板舊的那句）
+  assert.match(els.moreHint.textContent, /拉近看/);
 });
 
 test('L-12 資訊框：縮圖（固定寬度、延遲載入、載不到改顯示類型圖示）、描述、標籤、官方網站；第 2–4 層沒有遊客人次', async () => {
