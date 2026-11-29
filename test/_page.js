@@ -34,7 +34,8 @@ function toTownFormat(data) {
 // details：點開才載入的景點詳細資料（public/attraction-details.js）；preload 為 false 時等網頁自己載入
 // boundsZoom：假地圖 fitBounds 會拉到第幾級（getBoundsZoom 的回傳值）；沒給就是比現在大 2 級
 // mapSize：假地圖的大小（像素）
-export async function runPage(input, { narrow = false, drive = null, storage = {}, geo = null, attractions: given, zoom = 8, mapConfig = { cap: Infinity, clusterPx: 0 }, details = {}, preload = true, boundsZoom = null, mapSize = { x: 1280, y: 800 }, panelSize = null, gtag } = {}) {
+// skipLibs：不載入的 lib 檔（模擬網站少放了某個檔）
+export async function runPage(input, { narrow = false, drive = null, storage = {}, geo = null, attractions: given, zoom = 8, mapConfig = { cap: Infinity, clusterPx: 0 }, details = {}, preload = true, boundsZoom = null, mapSize = { x: 1280, y: 800 }, panelSize = null, gtag, url = 'https://weatherway.good-picks.com/', userAgent = '', skipLibs = [] } = {}) {
   const converted = given ? { forecast: input, attractions: given } : toTownFormat(input);
   const data = converted.forecast;
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -48,7 +49,7 @@ export async function runPage(input, { narrow = false, drive = null, storage = {
     appendChild(c) { this.children.push(c); },
     replaceChildren(...c) { this.children = c; },
   });
-  const rec = { markers: [], calls: [], popupHtml: null, mapOn: {}, docOn: {}, timers: [] };
+  const rec = { markers: [], calls: [], popupHtml: null, mapOn: {}, docOn: {}, winOn: {}, timers: [] };
   // 假的計時器：網頁的 setTimeout 不會自己跑，測試呼叫 rec.runTimers() 才跑（模擬時間過去）
   let timerId = 0;
   rec.runTimers = () => { const due = rec.timers; rec.timers = []; due.forEach((t) => t.fn()); };
@@ -95,8 +96,16 @@ export async function runPage(input, { narrow = false, drive = null, storage = {
     window: {
       FORECAST_DATA: data, ATTRACTIONS_DATA: converted.attractions, MAP_CONFIG: mapConfig, ATTRACTION_DETAILS: preload ? details : undefined, matchMedia: () => ({ matches: narrow, addEventListener() {} }),
       DRIVE_INDEX: drive ? drive.index : undefined,
-      localStorage: { getItem: (k) => storage[k] ?? null, setItem(k, v) { storage[k] = String(v); } },
-      navigator: geo ? { geolocation: { getCurrentPosition: geo } } : {},
+      // storage 給 'broken'：瀏覽器不讓用 localStorage（無痕模式、存滿），讀寫都丟錯
+      localStorage: storage === 'broken'
+        ? { getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('QuotaExceededError'); } }
+        : { getItem: (k) => storage[k] ?? null, setItem(k, v) { storage[k] = String(v); } },
+      navigator: { ...(geo ? { geolocation: { getCurrentPosition: geo } } : {}), userAgent },
+      // url：打開網頁的網址（分享行程的 ?trip= 在這裡）；網頁用 history.replaceState 拿掉參數時記下來
+      location: new URL(url),
+      // 網頁在 window 上掛的事件（例如 pagehide）；測試呼叫 rec.winOn.pagehide() 模擬離開網頁
+      addEventListener(ev, fn) { rec.winOn[ev] = fn; },
+      history: { replaceState(st, t, u) { rec.replacedUrl = u; } },
       // gtag：GA4 的函式（測試給一個會記下呼叫的假函式；沒給就當 GA 沒載入，例如被擋廣告擋掉）
       gtag,
     },
@@ -128,7 +137,7 @@ export async function runPage(input, { narrow = false, drive = null, storage = {
     fetch: async () => { throw new Error('不該用到 fetch'); },
     Date, Number, String,
   };
-  for (const f of ['day-labels.js', 'spot-view.js', 'drive-time.js', 'spot-join.js', 'map-layers.js']) vm.runInNewContext(fs.readFileSync(path.join(root, 'lib', f), 'utf8'), ctx);
+  for (const f of ['day-labels.js', 'spot-view.js', 'drive-time.js', 'spot-join.js', 'map-layers.js', 'trip.js'].filter((f) => !skipLibs.includes(f))) vm.runInNewContext(fs.readFileSync(path.join(root, 'lib', f), 'utf8'), ctx);
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   vm.runInNewContext(scripts[scripts.length - 1][1], ctx);
   await tick();

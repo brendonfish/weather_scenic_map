@@ -32,7 +32,7 @@ chmod 755 "$NEW"
 mkdir -p "$NEW/lib" "$NEW/public"
 # 保留檔案時間（cp -p、curl -R）：內容沒變的檔時間就不變，瀏覽器問「有沒有變」時 Caddy 才回 304
 cp -p "$REPO/index.html" "$NEW/"
-cp -p "$REPO/lib/day-labels.js" "$REPO/lib/spot-view.js" "$REPO/lib/drive-time.js" "$REPO/lib/spot-join.js" "$REPO/lib/map-layers.js" "$NEW/lib/"
+cp -p "$REPO/lib/day-labels.js" "$REPO/lib/spot-view.js" "$REPO/lib/drive-time.js" "$REPO/lib/spot-join.js" "$REPO/lib/map-layers.js" "$REPO/lib/trip.js" "$NEW/lib/"
 cp -Rp "$REPO/drive" "$NEW/drive"
 curl -fsSR --max-time 60 -o "$NEW/public/forecast.json" "$PAGES/public/forecast.json"
 curl -fsSR --max-time 60 -o "$NEW/public/forecast.js" "$PAGES/public/forecast.js"
