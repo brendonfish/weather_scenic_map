@@ -477,3 +477,43 @@ test('CS-36 刪除時存不進 localStorage：提示重新整理後會回來', a
   assert.equal(r.els.notice.hidden, false);
   assert.match(r.els.notice.textContent, /這個瀏覽器存不了自訂景點，重新整理後刪掉的景點會回來/);
 });
+
+// ---------- 第 3 輪檢查找到、Ray 2026-11-29 決定繼續修的 4 個問題 ----------
+
+test('CS-37 縮到全台、點數到上限時，自訂景點排在最前面，不會最先被擠掉', () => {
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'lib', 'map-layers.js'), 'utf8'), ctx);
+  const M = ctx.MapLayers;
+  const hot = Array.from({ length: 5 }, (_, i) => ({ id: 'H' + i, layer: 1, richness: 3, x: i * 100 }));
+  const mine = { id: 'Custom_1', layer: 1, custom: true, x: 999 };
+  const placed = M.place([...hot, mine], (s) => ({ x: s.x, y: 0 }), { cap: 3, clusterPx: 1 });
+  assert.ok(placed.groups.some((g) => g.lead.id === 'Custom_1'), '自訂景點有畫出來');
+  assert.equal(M.rank([...hot, mine])[0].id, 'Custom_1');
+});
+
+test('CS-38 名稱照「字」截到 40 個，不會切在罕見字中間（切壞了之後點不開也刪不掉）', () => {
+  const name = 'あ'.repeat(39) + '𠮷野家';
+  const r = C.makeRecord({ name, lat: 23.88, lng: 121.59, county: '花蓮縣', town: '壽豐鄉', weatherFit: '好天氣才去', now: 1 });
+  assert.equal(Array.from(r.name).length, 40);
+  assert.equal(r.name.endsWith('𠮷'), true);
+  assert.doesNotThrow(() => encodeURIComponent(r.name));
+  // 已經存成壞掉的名稱（半個字）：讀進來時當壞資料跳過，不讓網頁之後點不開
+  const bad = rec(1, { name: 'あ' + '\ud842' });
+  assert.deepEqual(json(C.load(mem({ customSpots: JSON.stringify([bad, rec(2)]) })).spots.map((s) => s.id)), ['Custom_1002']);
+});
+
+test('CS-39 地圖上有灰色的自訂景點時，圖例的「沒資料」那格要出現', async () => {
+  const storage = { customSpots: JSON.stringify([rec(1, { name: '吉安的店', town: '吉安鄉', lat: 23.97, lng: 121.555 })]) };
+  const r = await runPage(pageData(), { drive: drive(), storage });
+  assert.ok(r.rec.markers.some((x) => x.opts.title.startsWith('吉安的店') && /c-gray/.test(x.opts.icon.html)));
+  assert.equal(r.els.legendGray.hidden, false);
+});
+
+test('CS-40 同名同鄉鎮的判斷不分「台」「臺」：兩邊的規劃路線都改用座標', async () => {
+  const data = pageData();
+  data.spots[0].county = '臺北市';
+  const storage = { customSpots: JSON.stringify([rec(1, { name: '甲公園', county: '台北市', town: '萬華區', lat: 25.0301, lng: 121.5001 })]) };
+  const r = await runPage(data, { drive: drive(), storage });
+  r.rec.markers.find((x) => x.opts.title.startsWith('甲公園') && x.latlng[0] === 25.0301).handlers.click();
+  assert.match(r.rec.popupHtml, /destination=25\.0301%2C121\.5001/);
+});
