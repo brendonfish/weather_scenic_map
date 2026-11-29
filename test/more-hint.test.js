@@ -96,11 +96,11 @@ test('MH-8 點提示：地圖以目前中心拉近一級', async () => {
   assert.ok(rec.calls.includes('zoomIn'), '用 zoomIn（以目前中心拉近），不是 setView 到別的地方');
 });
 
-test('MH-9 提示放在地圖左下角、一行小字；手機寬度也在左下角，不蓋到右下角的標示和縮放鈕', () => {
+test('MH-9 提示放在地圖下方靠左、一行小字，不往右邊延伸（不蓋到右下角的標示和縮放鈕）', () => {
   assert.match(html, /<button type="button" class="more-hint" id="moreHint" hidden><\/button>/);
   const css = html.match(/\.more-hint\s*\{([^}]*)\}/)[1];
   assert.match(css, /position:\s*absolute/);
-  assert.match(css, /left:\s*10px/);
+  assert.match(css, /left:\s*\d+px/);
   assert.match(css, /bottom:/);
   assert.match(css, /white-space:\s*nowrap/);
   assert.doesNotMatch(css, /right:/, '不往右邊延伸');
@@ -117,21 +117,25 @@ test('MH-11 拉到最近（再拉也拆不開座標疊在一起的景點）：�
   const same = [place({ id: 'A', name: '甲', layer: 1, lat: 25.03, lng: 121.5, setting: '戶外', visitors: 1 }),
     place({ id: 'B', name: '乙', layer: 1, lat: 25.03, lng: 121.5, setting: '戶外', visitors: 1 }),
     place({ id: 'C', name: '丙', layer: 1, lat: 25.04, lng: 121.51, setting: '戶外', visitors: 1 })];
-  for (const zoom of [17, 18]) {
-    const { els, rec } = await runPage(forecast, { attractions: same, zoom, mapConfig: { cap: 30, clusterPx: 36 } });
-    assert.ok(rec.markers.some((m) => /cluster/.test(m.opts.icon.html)), '甲乙疊在一起，還是合併圓點');
-    assert.equal(els.moreHint.hidden, true, `zoom ${zoom}：已經拉到最近，不再叫人拉近`);
+  const { els, rec } = await runPage(forecast, { attractions: same, zoom: 18, mapConfig: { cap: 30, clusterPx: 36 } });
+  assert.ok(rec.markers.some((m) => /cluster/.test(m.opts.icon.html)), '甲乙疊在一起，還是合併圓點');
+  assert.equal(els.moreHint.hidden, true, 'zoom 18（最大）：已經拉到最近，不再叫人拉近');
+  // 還沒到最大（16、17 級）時照常顯示，點了還能再拉近
+  for (const zoom of [16, 17]) {
+    const r = await runPage(forecast, { attractions: same, zoom, mapConfig: { cap: 30, clusterPx: 36 } });
+    assert.equal(hint(r.els), '還有 2 個景點，拉近看', `zoom ${zoom}`);
   }
-  // 還沒到最近（16 級）時照常顯示
-  const { els } = await runPage(forecast, { attractions: same, zoom: 16, mapConfig: { cap: 30, clusterPx: 36 } });
-  assert.equal(hint(els), '還有 2 個景點，拉近看');
 });
 
 const cssRule = (sel, scope = html) => (scope.match(new RegExp(sel.replace(/[.#]/g, '\\$&') + '\\s*\\{([^}]*)\\}')) || [])[1] || '';
 const zOf = (css) => Number((css.match(/z-index:\s*(\d+)/) || [])[1]);
 
-test('MH-12 桌機：左側面板長到底時，面板蓋在提示上面（提示不蓋到面板裡的按鈕）', () => {
-  assert.ok(zOf(cssRule('.more-hint')) < zOf(cssRule('.panel')), '提示的 z-index 要比面板低');
+test('MH-12 桌機：提示放在左側面板右邊（Ray 2026-11-30 選 a），面板長到底也不會互相蓋到', () => {
+  const panel = cssRule('.panel');
+  const px = (css, k) => Number((css.match(new RegExp('(?:^|[\\s;])' + k + ':\\s*(\\d+)px')) || [])[1]);
+  const panelRight = px(panel, 'left') + px(panel, 'width');
+  assert.equal(panelRight, 310, '面板 left 10px + 寬 300px');
+  assert.ok(px(cssRule('.more-hint'), 'left') >= panelRight + 10, '提示在面板右邊，留一點空');
 });
 
 test('MH-13 桌機：提示放在出處標示上方（出處標示換行變高也不會蓋到）；網頁量出處標示的高度填進 --attr-h', () => {
@@ -145,4 +149,24 @@ test('MH-14 手機：出處標示佔滿整個寬度，提示放在「我的行�
   const trip = bottomPx(cssRule('.trip-toggle', phone));
   assert.equal(trip, 84);
   assert.ok(bottomPx(cssRule('.more-hint', phone)) >= trip + 44 + 6, '在「我的行程」按鈕（高 44px）上方，留一點空');
+});
+
+test('MH-15 zoom 17 畫面裡超過 30 個點：還有畫不出來的景點，提示照常顯示（第二輪檢查找到）', async () => {
+  const { els } = await runPage(forecast, { attractions: spread(40), zoom: 17, mapConfig: { cap: 30, clusterPx: 36 } });
+  assert.equal(hint(els), '還有 10 個景點，拉近看');
+});
+
+test('MH-16 手機：提示在左下角（「我的行程」上方）；底部景點資訊打開時藏起來（Ray 2026-11-30 選 a）', () => {
+  const phone = html.slice(html.indexOf('@media (max-width: 599px)'));
+  assert.match(cssRule('.more-hint', phone), /left:\s*10px/);
+  assert.match(phone, /body:has\(\.sheet:not\(\[hidden\]\)\)\s*\.more-hint\s*\{\s*display:\s*none/);
+});
+
+test('MH-17 舊版 lib/map-layers.js 配新網頁（瀏覽器快取、VM 還沒同步）：網頁照常，只是沒有提示（第三輪檢查找到）', async () => {
+  const old = (f, src) => (f === 'map-layers.js' ? src.replace(', moreCount, moreText };', ' };') : src);
+  assert.notEqual(old('map-layers.js', fs.readFileSync(path.join(root, 'lib', 'map-layers.js'), 'utf8')), fs.readFileSync(path.join(root, 'lib', 'map-layers.js'), 'utf8'), '測試要真的拿掉兩個函式');
+  const { els, rec } = await runPage(forecast, { attractions: spread(40), zoom: 8, mapConfig: { cap: 30, clusterPx: 0 }, libSource: old });
+  assert.equal(rec.markers.length, 30);
+  assert.notEqual(els.summary.textContent, '', '摘要照常');
+  assert.equal(els.moreHint.hidden, true);
 });
